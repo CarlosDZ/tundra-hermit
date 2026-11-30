@@ -1,0 +1,13 @@
+# Template file for 'tundra-hermit'
+pkgname=tundra-hermit
+version=0.1
+revision=0
+build_style=gnu-makefile
+make_check_target=check-unit
+register_shell="/usr/bin/hermit"
+short_desc="Shell of Tundra OS"
+maintainer="Tundra OS <CarlosDZ@tundra>"
+license="GPL-3.0-or-later"
+homepage="https://github.com/CarlosDZ/tundra-hermit"
+distfiles="https://github.com/CarlosDZ/tundra-hermit/archive/refs/tags/v${version}_${revision}.tar.gz"
+checksum=@@CHECKSUM@@
