@@ -1,0 +1,2 @@
+ls ~ no-such-file > ~/listing.txt 2>&1
+grep -c . ~/listing.txt

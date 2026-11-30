@@ -1,0 +1,1 @@
+grep -n -- 'f.*\.c$' *g*.h /dev/null

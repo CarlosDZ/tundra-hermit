@@ -1,0 +1,3 @@
+ctest_files=$(grep -o "test_\w\+" CTestTestfile.cmake | uniq | tr '\n' ' ')
+ctest_files=$(echo $ctest_files | sed 's/  $//' | sed "s/ / -object /g")
+llvm-cov show $ctest_files -instr-profile=coverage.profdata -format=html > coverage.html

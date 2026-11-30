@@ -1,0 +1,1 @@
+pkg-config --variable=system_uid_max systemd

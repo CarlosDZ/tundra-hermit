@@ -1,0 +1,3 @@
+cat <<'EOF'
+$HOME is not expanded, nor is $(date)
+EOF

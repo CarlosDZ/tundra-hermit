@@ -1,0 +1,3 @@
+REPO=https://repo-default.voidlinux.org/current
+ARCH=x86_64
+XBPS_ARCH=$ARCH xbps-install -S -r /mnt -R "$REPO" base-system

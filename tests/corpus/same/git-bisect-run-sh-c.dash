@@ -1,0 +1,1 @@
+git bisect run sh -c "make || exit 125; ~/check_test_case.sh"

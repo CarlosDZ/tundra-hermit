@@ -1,0 +1,1 @@
+file=archive.tar.gz; echo "${file%%.*}" "${file#*.}" "${PWD##*/}"

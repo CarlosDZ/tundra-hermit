@@ -1,0 +1,2 @@
+export LLVM_PROFILE_FILE=cov/profile-%p.profraw
+ctest --output-on-failure

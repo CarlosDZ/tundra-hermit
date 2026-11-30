@@ -1,0 +1,1 @@
+sort a.txt | uniq -c | sort -rn | head

@@ -1,0 +1,2 @@
+find . -name .snapshot -prune -o \( \! -name '*~' -print0 \) \
+    | xargs -0 printf '%s\n'

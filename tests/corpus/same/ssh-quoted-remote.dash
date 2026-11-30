@@ -1,0 +1,1 @@
+ssh user@host 'ls -la /var/log | tail -5'

@@ -1,0 +1,1 @@
+[[ -n $JUPYTER_SERVER_ROOT ]] && unset PYENV_VERSION

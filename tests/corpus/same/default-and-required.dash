@@ -1,0 +1,1 @@
+echo "${1:-default}" "${HOME:?not set}" "${#USER}"

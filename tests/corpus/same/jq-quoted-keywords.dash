@@ -1,0 +1,1 @@
+jq -n '1,2 | if . == 1 then "one" else . end'

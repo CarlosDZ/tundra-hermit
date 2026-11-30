@@ -1,0 +1,1 @@
+ln -nsf /run/runit/supervise.dhcpcd-enp3s0 etc/sv/dhcpcd-enp3s0/supervise"

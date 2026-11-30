@@ -1,0 +1,131 @@
+differs/dotenv-export-split.dash	common idiom
+differs/glob-without-matches.dash	docs.voidlinux.org/config/services/index.html
+differs/read-with-ifs.bash	common idiom
+differs/source-posix-script.bash	common idiom
+differs/split-variable-arguments.dash	/usr/share/doc/yyjson/BuildAndTest.md
+reject/ansi-c-quote.bash	/usr/share/doc/zsh-syntax-highlighting/changelog.md
+reject/array-append.bash	/usr/share/doc/zsh-syntax-highlighting/highlighters.md
+reject/bash-pattern-substitution.bash	common idiom
+reject/case-esac.dash	common idiom
+reject/double-bracket.bash	/usr/share/doc/pyenv/README.md
+reject/for-brace-sequence.bash	common idiom
+reject/for-do-done-rename.dash	common idiom
+reject/if-test-file.dash	common idiom
+reject/if-then-fi.dash	/usr/share/doc/zsh-syntax-highlighting/changelog.md
+reject/process-substitution-diff.bash	common idiom
+reject/watch-compound-inline.bash	man watch
+reject/while-read-file.dash	common idiom
+reject/while-read-process-substitution.bash	/usr/share/doc/jq/NEWS.md
+same/alias-definition.dash	common idiom
+same/amp-redirect.bash	common idiom
+same/append-to-profile.dash	common idiom
+same/arithmetic-bare-variable.dash	common idiom
+same/assign-then-prefix.dash	docs.voidlinux.org/installation/guides/chroot.html
+same/awk-end-block.dash	common idiom
+same/awk-field-separator.dash	common idiom
+same/backticks-in-double-quotes.dash	common idiom
+same/brace-backup.bash	common idiom
+same/brace-glob.bash	common idiom
+same/brace-mkdir.bash	common idiom
+same/brace-sequence.bash	common idiom
+same/build-chain-nproc.dash	common idiom
+same/cat-pipe-stub.dash	/usr/share/doc/pyenv/README-python-build.md
+same/comment-after-command.dash	man git-bisect
+same/configure-make-sudo.dash	common idiom
+same/cp-sed-ln.dash	docs.voidlinux.org/config/network/index.html
+same/curl-grep-cut-quote.dash	common idiom
+same/curl-pipe-bash.dash	/usr/share/doc/pyenv/README.md
+same/curl-pipe-sh.dash	/usr/share/doc/uv/README.md
+same/cut-sort-unique.dash	common idiom
+same/date-quoted-at.dash	man date
+same/default-and-required.dash	common idiom
+same/docker-pwd-quoted.dash	/usr/share/doc/jq/README.md
+same/du-glob-sort.dash	common idiom
+same/echo-backslash-n.dash	common idiom
+same/echo-e-tab.bash	common idiom
+same/echo-pipe-jq.dash	/usr/share/doc/jq/NEWS.md
+same/echo-pipe-sudo-tee.dash	common idiom
+same/echo-python-to-file.dash	/usr/share/doc/uv/README.md
+same/echo-quoted-to-bashrc.dash	/usr/share/doc/pyenv/README.md
+same/env-quoted-assignments.dash	/usr/share/doc/pyenv/README-python-build.md
+same/escaped-double-quotes.dash	common idiom
+same/export-assignment.dash	/usr/share/doc/yyjson/BuildAndTest.md
+same/export-from-substitution.dash	common idiom
+same/export-path-prepend.dash	common idiom
+same/file-brace-empty-element.bash	man file
+same/file-brace-list.bash	man file
+same/find-delete-none.dash	common idiom
+same/find-exec-bare-braces.dash	common idiom
+same/find-exec-quoted-braces.dash	man find
+same/find-home-mtime.dash	man find
+same/find-print-xargs.dash	man find
+same/find-print0-xargs0.dash	man find
+same/find-prune-continued.dash	man find
+same/git-bisect-run-sh-c.dash	man git-bisect
+same/git-diff-xargs-grep.dash	common idiom
+same/git-log-pipe-head.dash	common idiom
+same/git-stash-trailing-pipes.dash	man git-stash
+same/glob-argument.dash	docs.voidlinux.org/config/services/index.html
+same/glob-copy.dash	docs.voidlinux.org/installation/guides/chroot.html
+same/grep-bracket-trick.dash	common idiom
+same/grep-double-dash.dash	man grep
+same/grep-quiet-and.dash	common idiom
+same/grep-recursive-include.dash	common idiom
+same/grep-system-file.dash	common idiom
+same/group-to-file.dash	common idiom
+same/heredoc-quoted-delimiter.dash	common idiom
+same/heredoc-strip-tabs.dash	common idiom
+same/heredoc-substitution.dash	common idiom
+same/heredoc-to-file.dash	common idiom
+same/ip-plus-argument.dash	docs.voidlinux.org/config/network/index.html
+same/jq-here-string-braces.bash	/usr/share/doc/jq/NEWS.md
+same/jq-here-string.bash	/usr/share/doc/jq/NEWS.md
+same/jq-quoted-keywords.dash	/usr/share/doc/jq/NEWS.md
+same/jq-raw-output0-xargs.dash	/usr/share/doc/jq/NEWS.md
+same/kill-empty-substitution.dash	common idiom
+same/leading-pipes-continued.dash	/usr/share/doc/pyenv/README-python-build.md
+same/ls-grep-anchored.dash	common idiom
+same/negation.dash	common idiom
+same/nested-substitution-argument.dash	common idiom
+same/option-with-equals.dash	/usr/share/doc/systemd/UIDS-GIDS.md
+same/or-group-exit.dash	common idiom
+same/pasted-prompt.dash	docs.voidlinux.org/installation/guides/chroot.html
+same/pip-requirements.dash	common idiom
+same/placeholder-redirections.dash	docs.voidlinux.org/config/users-and-groups.html
+same/prefix-assignment-relative.dash	/usr/share/doc/jq/NEWS.md
+same/prefix-assignments-continued.dash	/usr/share/doc/systemd/ENVIRONMENT.md
+same/printf-format.dash	common idiom
+same/quoted-bang.dash	/usr/share/doc/uv/README.md
+same/quoted-braced-variable.dash	/usr/share/doc/zsh-syntax-highlighting/changelog.md
+same/redirect-in-the-middle.dash	/usr/share/doc/jq/README.md
+same/rm-and-install.dash	common idiom
+same/rm-command-substitution.dash	/usr/share/doc/pyenv/README.md
+same/scp-colon-path.dash	common idiom
+same/sed-inplace-glob.dash	common idiom
+same/semicolon-cd.dash	/usr/share/doc/yyjson/BuildAndTest.md
+same/sh-c-positional.dash	common idiom
+same/simple-flags.dash	docs.voidlinux.org/xbps/index.html
+same/sort-uniq-count.dash	common idiom
+same/ssh-quoted-remote.dash	common idiom
+same/status-variable.dash	common idiom
+same/stderr-to-null-or.dash	common idiom
+same/stderr-to-tee.dash	common idiom
+same/stdout-and-stderr-to-file.dash	common idiom
+same/stub-to-file.dash	docs.voidlinux.org/installation/guides/chroot.html
+same/subshell-cd.dash	common idiom
+same/substitution-as-arguments.dash	docs.voidlinux.org/xbps/repositories/index.html
+same/sudo-sh-c-redirect.dash	common idiom
+same/sudo-tee-heredoc.dash	common idiom
+same/suffix-prefix-removal.dash	common idiom
+same/symlink.dash	docs.voidlinux.org/config/services/index.html
+same/tar-and-list.dash	common idiom
+same/test-and-or.dash	common idiom
+same/test-or-mkdir.dash	common idiom
+same/tr-redirections.dash	common idiom
+same/unterminated-quote.dash	docs.voidlinux.org/config/network/index.html
+same/variable-in-double-quotes.dash	common idiom
+same/watch-quoted-compound.dash	man watch
+same/watch-quoted-pipe.dash	man watch
+same/wget-pipe-sudo.dash	common idiom
+same/xargs-sh-c-placeholder.dash	common idiom
+same/xbps-query-awk-xargs.dash	docs.voidlinux.org/xbps/index.html

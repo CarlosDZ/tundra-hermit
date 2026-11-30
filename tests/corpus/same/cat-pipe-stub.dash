@@ -1,0 +1,1 @@
+cat fix1.patch fix2.patch | pyenv install --patch 2.7.10

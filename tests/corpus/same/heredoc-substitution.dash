@@ -1,0 +1,4 @@
+cat <<EOF
+Kernel: $(uname -s)
+User: $USER
+EOF

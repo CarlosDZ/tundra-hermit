@@ -1,0 +1,1 @@
+name=world; printf "Hello, %s\n" "$name"

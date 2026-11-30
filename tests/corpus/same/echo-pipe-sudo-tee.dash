@@ -1,0 +1,1 @@
+echo 'deb [arch=amd64] https://example.com/apt stable main' | sudo tee /etc/apt/sources.list.d/example.list

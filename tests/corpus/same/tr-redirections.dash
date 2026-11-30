@@ -1,0 +1,2 @@
+tr -d '\r' < in.txt > out.txt
+od -c out.txt | head -2

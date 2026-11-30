@@ -1,0 +1,2 @@
+mkdir -p mnt/var/db/xbps/keys
+cp var/db/xbps/keys/* mnt/var/db/xbps/keys/

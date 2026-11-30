@@ -1,0 +1,5 @@
+sudo tee /etc/docker/daemon.json > /dev/null <<EOF
+{
+  "log-driver": "journald"
+}
+EOF

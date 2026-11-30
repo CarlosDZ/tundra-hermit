@@ -1,0 +1,2 @@
+mkdir -p mnt/etc
+xgenfstab -U mnt > mnt/etc/fstab
