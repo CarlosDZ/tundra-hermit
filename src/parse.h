@@ -12,6 +12,8 @@ struct parse_error {
 	char msg[192];
 };
 
+struct word *parse_text(struct arena *a, const char *src, size_t len,
+                        struct parse_error *err);
 struct node *parse_program(struct arena *a, const char *src, size_t len,
                            struct parse_error *err);
 

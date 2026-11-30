@@ -66,6 +66,7 @@ struct wb {
 	struct sbuf lit;
 	int has_lit, lit_quoted;
 	int any;
+	int has_glob;
 	int assign;
 	size_t nchars;
 	int last_char, last_unq;
@@ -197,6 +198,8 @@ static void wb_char(struct wb *w, int c, int quoted) {
 	w->lit_quoted = quoted;
 	sb_add(&w->lit, (char)c);
 	w->any = 1;
+	if (!quoted && (c == '*' || c == '?' || c == '['))
+		w->has_glob = 1;
 	if (w->assign == 0) {
 		if (!quoted && c == '=' && w->nchars > 0)
 			w->assign = 1;
@@ -232,8 +235,6 @@ static void wb_part(struct wb *w, struct part *pt) {
 }
 
 static struct word *wb_word(struct wb *w, int line, int col) {
-	if (w->has_lit && w->lit.len == 0 && w->head)
-		w->has_lit = 0;
 	wb_flush(w);
 	sb_free(&w->lit);
 	struct word *wd = alloc(w->p, sizeof *wd);
@@ -716,8 +717,7 @@ static int lex_tilde(struct ps *p, struct wb *w) {
 }
 
 static int lex_qualifier(struct ps *p, struct wb *w) {
-	if (!w->last_unq ||
-	    !(w->last_char == '*' || w->last_char == '?' || w->last_char == ']'))
+	if (!w->has_glob || !w->last_unq)
 		return 0;
 	size_t k = 1;
 	while (peekat(p, k) == 'h' || peekat(p, k) == 'f' || peekat(p, k) == 'd')
@@ -1234,11 +1234,6 @@ static int split_assign(struct ps *p, struct word *w, struct assign *a) {
 		first->len = pt->len - n - 1;
 		first->next = rest;
 		rest = first;
-	}
-	if (!rest) {
-		rest = new_part(p, PART_LIT);
-		rest->text = arena_strndup(p->cx->arena, "", 0);
-		rest->quoted = 1;
 	}
 	v->parts = rest;
 	a->value = v;
@@ -1778,6 +1773,18 @@ static struct node *parse_list(struct ps *p, enum tok stop) {
 	struct node *seq = new_node(p, NODE_SEQ, line, col);
 	seq->a = head;
 	return seq;
+}
+
+struct word *parse_text(struct arena *a, const char *src, size_t len,
+                        struct parse_error *err) {
+	struct pctx cx = {a, err, 0, 0};
+	memset(err, 0, sizeof *err);
+	struct ps p;
+	memset(&p, 0, sizeof p);
+	p.cx = &cx;
+	p.pend_tail = &p.pend;
+	struct word *w = heredoc_word(&p, src, len, 1);
+	return cx.failed ? NULL : w;
 }
 
 struct node *parse_program(struct arena *a, const char *src, size_t len,

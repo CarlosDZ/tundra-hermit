@@ -80,7 +80,7 @@ static void words(void) {
 	same("echo 'a b' \"c $x d\" e\\ f",
 	     "(cmd echo 'a b' \"'c '$x' d'\" e' 'f)");
 	same("echo '' \"\" 'it''s'", "(cmd echo '' \"''\" 'it's')");
-	same("echo a'' ''b", "(cmd echo a b)");
+	same("echo a'' ''b", "(cmd echo a'' b)");
 	same("echo \"a\\nb\\t\\$c \\\"q\\\" \\d\"",
 	     "(cmd echo \"'a\\nb\\t$c \"q\" \\\\d'\")");
 	same("echo $x $1 $@ $# $? $$ $x[1] $x[2..3] $x[-1] $ x$",
@@ -103,7 +103,7 @@ static void words(void) {
 	same("PATH=~/bin:~/x", "(assign PATH=~/bin:~/x)");
 	same("find . -exec file {} \\;", "(cmd find . -exec file {} ';')");
 	same("echo {1..5} a{b,c} {}", "(cmd echo {1..5} a{b,c} {})");
-	same("ls **(h) *(fd) x*", "(cmd ls **(h) *(fd) x*)");
+	same("ls **(h) *(fd) x* *.c(h)", "(cmd ls **(h) *(fd) x* *.c(h))");
 	same("[xchroot /mnt] # passwd", "(cmd [xchroot /mnt])");
 	same("JQ_COLORS=\"0;90\" ./jq -n '{f: 1}'",
 	     "(cmd JQ_COLORS=\"'0;90'\" ./jq -n '{f: 1}')");
@@ -163,7 +163,8 @@ static void assigns(void) {
 	same("x = a b", "(assign x = a b)");
 	same("x =", "(assign x =)");
 	same("x=a", "(assign x=a)");
-	same("x=", "(assign x='')");
+	same("x=", "(assign x=)");
+	same("x=''", "(assign x='')");
 	same("A=1 B=2", "(assign A=1 B=2)");
 	same("LANG=C sort f", "(cmd LANG=C sort f)");
 	same("let n = 1", "(let n = 1)");
