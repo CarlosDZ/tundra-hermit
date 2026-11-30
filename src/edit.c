@@ -5,6 +5,7 @@
 
 #include "arena.h"
 #include "edit.h"
+#include "history.h"
 
 #define COUNT_MAX 9999
 #define UNDO_MAX 200
@@ -184,6 +185,8 @@ void edit_free(struct edit *e) {
 	ob_free(&e->buf);
 	ob_free(&e->reg);
 	ob_free(&e->draft);
+	ob_free(&e->query);
+	ob_free(&e->saved);
 	snap_free(e->undo);
 	snap_free(e->redo);
 	memset(e, 0, sizeof *e);
@@ -208,6 +211,8 @@ void edit_reset(struct edit *e) {
 	e->hpos = -1;
 	e->want_col = -1;
 	e->help[0] = '\0';
+	e->searching = 0;
+	e->nmatch = 0;
 }
 
 void edit_set(struct edit *e, const char *s, size_t n) {
@@ -772,6 +777,233 @@ static int help_word(struct edit *e) {
 	}
 }
 
+static struct hist_lists lists_of(const struct edit_env *env) {
+	struct hist_lists l = {0};
+	if (env) {
+		l.session = env->hist;
+		l.nsession = env->nhist;
+		l.all = env->all;
+		l.nall = env->nall;
+	}
+	return l;
+}
+
+void edit_search_update(struct edit *e, const struct edit_env *env) {
+	struct hist_lists l = lists_of(env);
+	e->nmatch =
+	    hist_search(&l, e->query.s ? e->query.s : "", e->matches, EDIT_MATCHES);
+	if (e->sel >= e->nmatch)
+		e->sel = e->nmatch ? e->nmatch - 1 : 0;
+}
+
+const char *edit_hint(const struct edit *e, const struct edit_env *env) {
+	if (e->searching || e->mode != EDIT_INSERT || e->cur != e->buf.n ||
+	    e->buf.n == 0)
+		return NULL;
+	struct hist_lists l = lists_of(env);
+	return hist_hint(&l, tx(e), e->buf.n);
+}
+
+static int search_begin(struct edit *e, const struct edit_env *env) {
+	e->saved.n = 0;
+	ob_addn(&e->saved, tx(e), e->buf.n);
+	e->saved_cur = e->cur;
+	e->saved_mode = e->mode;
+	e->query.n = 0;
+	for (size_t i = 0; i < e->buf.n; i++)
+		ob_add(&e->query, tx(e)[i] == '\n' ? ' ' : tx(e)[i]);
+	ob_add(&e->query, '\0');
+	e->query.n--;
+	e->searching = 1;
+	e->sel = 0;
+	reset_pending(e);
+	edit_search_update(e, env);
+	return EDIT_SEARCH;
+}
+
+static void search_end(struct edit *e, int take) {
+	e->searching = 0;
+	if (take && e->nmatch) {
+		snap(e);
+		edit_set(e, e->matches[e->sel], strlen(e->matches[e->sel]));
+		e->mode = EDIT_INSERT;
+		e->cur = e->buf.n;
+	} else {
+		edit_set(e, e->saved.s ? e->saved.s : "", e->saved.n);
+		e->mode = e->saved_mode;
+		e->cur = e->saved_cur;
+		clamp(e);
+	}
+	e->snapped = 0;
+	e->hpos = -1;
+	e->want_col = -1;
+	e->nmatch = 0;
+}
+
+static void query_add(struct edit *e, const char *s, size_t n) {
+	for (size_t i = 0; i < n; i++)
+		ob_add(&e->query, s[i] == '\n' || s[i] == '\r' ? ' ' : s[i]);
+}
+
+static int search_key(struct edit *e, const struct key *k,
+                      const struct edit_env *env) {
+	uint32_t c = k->code;
+	unsigned mods = k->mods & ~MOD_SHIFT;
+	if (mods == MOD_CTRL) {
+		if (c == 'c' || c == 'g') {
+			search_end(e, 0);
+		} else if (c == 'j' || c == 'n' || c == 'r') {
+			if (e->sel + 1 < e->nmatch)
+				e->sel++;
+		} else if (c == 'k' || c == 'p') {
+			if (e->sel > 0)
+				e->sel--;
+		} else if (c == 'w' || c == 'u') {
+			size_t n = e->query.n;
+			while (c == 'w' && n > 0 && e->query.s[n - 1] == ' ')
+				n--;
+			while (n > 0 && (c == 'u' || e->query.s[n - 1] != ' '))
+				n--;
+			e->query.n = n;
+			if (e->query.s)
+				e->query.s[n] = '\0';
+			e->sel = 0;
+			edit_search_update(e, env);
+		}
+		return EDIT_NONE;
+	}
+	switch (c) {
+	case KEY_ESC:
+		search_end(e, 0);
+		return EDIT_NONE;
+	case KEY_ENTER:
+	case KEY_TAB:
+		search_end(e, 1);
+		return EDIT_NONE;
+	case KEY_DOWN:
+		if (e->sel + 1 < e->nmatch)
+			e->sel++;
+		return EDIT_NONE;
+	case KEY_UP:
+		if (e->sel > 0)
+			e->sel--;
+		return EDIT_NONE;
+	case KEY_BACKSPACE:
+		if (e->query.n > 0) {
+			size_t n = e->query.n - 1;
+			while (n > 0 && ((unsigned char)e->query.s[n] & 0xC0) == 0x80)
+				n--;
+			e->query.n = n;
+			e->query.s[n] = '\0';
+		}
+		e->sel = 0;
+		edit_search_update(e, env);
+		return EDIT_NONE;
+	case KEY_PASTE:
+		query_add(e, k->text, k->len);
+		e->sel = 0;
+		edit_search_update(e, env);
+		return EDIT_NONE;
+	}
+	if (c >= 0x20 && c < KEY_ENTER && c != 0x7f && !mods) {
+		char buf[4];
+		query_add(e, buf, utf8_encode(c, buf));
+		e->sel = 0;
+		edit_search_update(e, env);
+	}
+	return EDIT_NONE;
+}
+
+static int quoted_at(const struct edit *e, size_t pos) {
+	const char *s = tx(e);
+	char q = 0;
+	for (size_t i = 0; i < pos; i++) {
+		if (q == '\'') {
+			if (s[i] == '\'')
+				q = 0;
+		} else if (s[i] == '\\') {
+			i++;
+		} else if (q == '"') {
+			if (s[i] == '"')
+				q = 0;
+		} else if (s[i] == '\'' || s[i] == '"') {
+			q = s[i];
+		}
+	}
+	return q != 0;
+}
+
+static int word_sep(char c) {
+	return c == ' ' || c == '\t' || c == '\n' || strchr(";|&(){}", c);
+}
+
+static int bang_range(struct edit *e, size_t a, size_t b,
+                      const struct edit_env *env) {
+	if (b - a < 2 || tx(e)[a] != '!' || quoted_at(e, a))
+		return 0;
+	struct hist_lists l = lists_of(env);
+	struct obuf out = {0};
+	int ok = hist_bang(&l, tx(e) + a, b - a, &out);
+	if (ok) {
+		if (!e->snapped) {
+			snap(e);
+			e->snapped = e->mode == EDIT_INSERT;
+		}
+		del(e, a, b);
+		ins(e, a, out.s ? out.s : "", out.n);
+		if (e->cur >= b)
+			e->cur = e->cur - (b - a) + out.n;
+		else if (e->cur > a)
+			e->cur = a + out.n;
+	}
+	ob_free(&out);
+	return ok;
+}
+
+static int bang_before_cursor(struct edit *e, const struct edit_env *env) {
+	size_t a = e->cur;
+	while (a > 0 && !word_sep(tx(e)[a - 1]))
+		a--;
+	return bang_range(e, a, e->cur, env);
+}
+
+static int bang_all(struct edit *e, const struct edit_env *env) {
+	int done = 0;
+	size_t i = 0;
+	while (i < e->buf.n) {
+		while (i < e->buf.n && word_sep(tx(e)[i]))
+			i++;
+		size_t a = i;
+		while (i < e->buf.n && !word_sep(tx(e)[i]))
+			i++;
+		size_t before = e->buf.n;
+		if (bang_range(e, a, i, env)) {
+			done++;
+			i = i + e->buf.n - before;
+		}
+	}
+	return done;
+}
+
+static void take_hint(struct edit *e, const struct edit_env *env, int word) {
+	const char *h = edit_hint(e, env);
+	if (!h)
+		return;
+	size_t n = strlen(h);
+	if (word) {
+		size_t i = 0;
+		while (i < n && (h[i] == ' ' || h[i] == '\t'))
+			i++;
+		while (i < n && h[i] != ' ' && h[i] != '\t' && h[i] != '\n')
+			i++;
+		n = i;
+	}
+	struct obuf t = {0};
+	ob_addn(&t, h, n);
+	insert_text(e, t.s, t.n);
+	ob_free(&t);
+}
+
 static int insert_key(struct edit *e, const struct key *k,
                       const struct edit_env *env) {
 	uint32_t c = k->code;
@@ -780,11 +1012,21 @@ static int insert_key(struct edit *e, const struct key *k,
 		insert_paste(e, k->text, k->len);
 		return EDIT_NONE;
 	}
+	if (mods == MOD_ALT && c == 'l') {
+		take_hint(e, env, 1);
+		return EDIT_NONE;
+	}
 	if (mods == MOD_CTRL) {
 		if (c == 'c')
 			return EDIT_CANCEL;
 		if (c == 'd')
 			return e->buf.n == 0 ? EDIT_EOF : EDIT_NONE;
+		if (c == 'r')
+			return search_begin(e, env);
+		if (c == 'l') {
+			take_hint(e, env, 0);
+			return EDIT_NONE;
+		}
 		if (c == 'w' || c == 'u') {
 			size_t a = c == 'w' ? word_back(e, e->cur, 0) : lstart(e, e->cur);
 			if (c == 'w' && a < lstart(e, e->cur))
@@ -804,8 +1046,12 @@ static int insert_key(struct edit *e, const struct key *k,
 	}
 	switch (c) {
 	case KEY_ENTER:
-		if (!(k->mods & (MOD_ALT | MOD_SHIFT)) && complete(e, env))
-			return EDIT_ACCEPT;
+		if (!(k->mods & (MOD_ALT | MOD_SHIFT))) {
+			if (bang_all(e, env))
+				return EDIT_NONE;
+			if (complete(e, env))
+				return EDIT_ACCEPT;
+		}
 		insert_text(e, "\n", 1);
 		return EDIT_NONE;
 	case KEY_ESC:
@@ -842,6 +1088,10 @@ static int insert_key(struct edit *e, const struct key *k,
 		e->want_col = -1;
 		return EDIT_NONE;
 	case KEY_RIGHT:
+		if (!mods && e->cur == e->buf.n && edit_hint(e, env)) {
+			take_hint(e, env, 0);
+			return EDIT_NONE;
+		}
 		e->cur = mods & MOD_CTRL ? word_fwd(e, e->cur, 0) : nextc(e, e->cur);
 		e->want_col = -1;
 		return EDIT_NONE;
@@ -850,6 +1100,10 @@ static int insert_key(struct edit *e, const struct key *k,
 		e->want_col = -1;
 		return EDIT_NONE;
 	case KEY_END:
+		if (!mods && e->cur == e->buf.n && edit_hint(e, env)) {
+			take_hint(e, env, 0);
+			return EDIT_NONE;
+		}
 		e->cur = lend(e, e->cur);
 		e->want_col = -1;
 		return EDIT_NONE;
@@ -859,6 +1113,8 @@ static int insert_key(struct edit *e, const struct key *k,
 		return EDIT_NONE;
 	}
 	if (c >= 0x20 && c < KEY_ENTER && c != 0x7f && !mods) {
+		if (c == ' ')
+			bang_before_cursor(e, env);
 		char buf[4];
 		insert_text(e, buf, utf8_encode(c, buf));
 		e->want_col = -1;
@@ -1056,6 +1312,10 @@ static int normal_key(struct edit *e, const struct key *k,
 		reset_pending(e);
 		if (e->mode >= EDIT_VISUAL)
 			e->mode = EDIT_NORMAL;
+		if (bang_all(e, env)) {
+			clamp(e);
+			return EDIT_NONE;
+		}
 		return complete(e, env) ? EDIT_ACCEPT : EDIT_NONE;
 	}
 	if (c >= KEY_ENTER)
@@ -1286,6 +1546,8 @@ static int normal_key(struct edit *e, const struct key *k,
 	case '?':
 		reset_pending(e);
 		return help_word(e) ? EDIT_HELP : EDIT_NONE;
+	case '/':
+		return search_begin(e, env);
 	}
 	if (!run_motion(e, c, env))
 		reset_pending(e);
@@ -1295,8 +1557,9 @@ static int normal_key(struct edit *e, const struct key *k,
 int edit_key(struct edit *e, const struct key *k, const struct edit_env *env) {
 	if (k->code == KEY_NONE || k->code == KEY_UNKNOWN)
 		return EDIT_NONE;
-	int r =
-	    e->mode == EDIT_INSERT ? insert_key(e, k, env) : normal_key(e, k, env);
+	int r = e->searching             ? search_key(e, k, env)
+	        : e->mode == EDIT_INSERT ? insert_key(e, k, env)
+	                                 : normal_key(e, k, env);
 	if (e->cur > e->buf.n)
 		e->cur = e->buf.n;
 	return r;

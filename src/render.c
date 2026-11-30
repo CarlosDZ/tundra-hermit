@@ -161,10 +161,64 @@ void render(struct obuf *out, const struct render_in *in, int prev_row,
 		i += len;
 	}
 	ob_adds(out, "\x1b[0m");
+	if (in->hint && *in->hint) {
+		ob_adds(out, "\x1b[0;90m");
+		const char *h = in->hint;
+		size_t hn = strcspn(h, "\n");
+		for (size_t i = 0; i < hn;) {
+			uint32_t cp;
+			size_t len = utf8_decode(h + i, hn - i, &cp);
+			if (len == 0)
+				break;
+			if (cp >= 0x20 && cp != 0x7f) {
+				advance(&p, width_of(cp));
+				ob_addn(out, h + i, len);
+			}
+			i += len;
+		}
+		if (h[hn]) {
+			advance(&p, 1);
+			ob_add(out, ' ');
+			advance(&p, 1);
+			ob_adds(out, "\xe2\x80\xa6");
+		}
+		ob_adds(out, "\x1b[0m");
+	}
 	if (p.col >= p.width) {
 		ob_adds(out, "\r\n");
 		p.row++;
 		p.col = 0;
+	}
+	for (size_t m = 0; m < in->nmenu; m++) {
+		ob_adds(out, "\r\n");
+		p.row++;
+		p.col = 0;
+		ob_adds(out, m == in->menu_sel ? "\x1b[0;7m" : "\x1b[0m");
+		const char *t = in->menu[m];
+		size_t tn = strlen(t);
+		int used = 0;
+		for (size_t i = 0; i < tn;) {
+			uint32_t cp;
+			size_t len = utf8_decode(t + i, tn - i, &cp);
+			if (len == 0)
+				break;
+			const char *show = t + i;
+			size_t sn = len;
+			int w = cp >= 0x20 && cp != 0x7f ? width_of(cp) : 0;
+			if (cp == '\n') {
+				show = "\xe2\x86\xb5";
+				sn = 3;
+				w = 1;
+			}
+			if (used + w > p.width - 1)
+				break;
+			if (w || cp >= 0x20)
+				ob_addn(out, show, sn);
+			used += w;
+			i += len;
+		}
+		p.col = used;
+		ob_adds(out, "\x1b[0m");
 	}
 	ro->end_row = p.row;
 	ro->end_col = p.col;

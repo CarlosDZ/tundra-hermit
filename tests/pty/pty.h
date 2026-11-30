@@ -22,6 +22,28 @@ struct term {
 	int esc;
 };
 
+static char pty_home_dir[256];
+
+static inline void pty_home_clean(void) {
+	char cmd[300];
+	snprintf(cmd, sizeof cmd, "rm -rf '%s'", pty_home_dir);
+	if (system(cmd) != 0)
+		perror("rm error");
+}
+
+static inline const char *pty_home(void) {
+	if (!pty_home_dir[0]) {
+		snprintf(pty_home_dir, sizeof pty_home_dir, "%s/hermit-pty.XXXXXX",
+		         getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
+		if (!mkdtemp(pty_home_dir)) {
+			perror("mkdtemp error");
+			exit(1);
+		}
+		atexit(pty_home_clean);
+	}
+	return pty_home_dir;
+}
+
 static inline long now_ms(void) {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -38,6 +60,7 @@ static inline int term_open(struct term *t) {
 	int m = posix_openpt(O_RDWR | O_NOCTTY);
 	if (m < 0 || grantpt(m) < 0 || unlockpt(m) < 0)
 		return -1;
+	const char *home = pty_home();
 	struct winsize ws = {24, 80, 0, 0};
 	ioctl(m, TIOCSWINSZ, &ws);
 	char *name = ptsname(m);
@@ -58,6 +81,7 @@ static inline int term_open(struct term *t) {
 		setenv("LANG", "C", 1);
 		setenv("LC_ALL", "C", 1);
 		setenv("TERM", "xterm-256color", 1);
+		setenv("HOME", home, 1);
 		execl("./hermit", "hermit", (char *)NULL);
 		_exit(127);
 	}
@@ -113,6 +137,11 @@ static inline const char *expect(struct term *t, const char *want, int ms) {
 			return NULL;
 		term_read(t, (int)left);
 	}
+}
+
+static inline void ready(struct term *t) {
+	expect(t, "> ", 5000);
+	pause_ms(100);
 }
 
 static inline void send(struct term *t, const char *s) {

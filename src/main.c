@@ -41,7 +41,7 @@ static int read_source(const char *path, struct obuf *b) {
 
 static int repl(struct shell *s) {
 	struct line l;
-	line_init(&l);
+	line_init(&l, getenv("HOME"));
 	struct obuf text = {0};
 	for (;;) {
 		if (s->jobctl) {

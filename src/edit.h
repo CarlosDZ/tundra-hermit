@@ -9,13 +9,24 @@
 
 enum edit_mode { EDIT_INSERT, EDIT_NORMAL, EDIT_VISUAL, EDIT_VLINE };
 
-enum edit_action { EDIT_NONE, EDIT_ACCEPT, EDIT_CANCEL, EDIT_EOF, EDIT_HELP };
+enum edit_action {
+	EDIT_NONE,
+	EDIT_ACCEPT,
+	EDIT_CANCEL,
+	EDIT_EOF,
+	EDIT_HELP,
+	EDIT_SEARCH,
+};
+
+#define EDIT_MATCHES 50
 
 struct edit_env {
 	int (*complete)(void *ctx, const char *s, size_t n);
 	void *ctx;
 	char *const *hist;
 	size_t nhist;
+	char *const *all;
+	size_t nall;
 };
 
 struct edit_snap {
@@ -45,6 +56,14 @@ struct edit {
 	struct obuf draft;
 	long want_col;
 	char help[256];
+	int searching;
+	struct obuf query;
+	struct obuf saved;
+	size_t saved_cur;
+	enum edit_mode saved_mode;
+	size_t sel;
+	const char *matches[EDIT_MATCHES];
+	size_t nmatch;
 };
 
 void edit_init(struct edit *e);
@@ -53,5 +72,7 @@ void edit_reset(struct edit *e);
 void edit_set(struct edit *e, const char *s, size_t n);
 int edit_key(struct edit *e, const struct key *k, const struct edit_env *env);
 int edit_selection(const struct edit *e, size_t *a, size_t *b);
+void edit_search_update(struct edit *e, const struct edit_env *env);
+const char *edit_hint(const struct edit *e, const struct edit_env *env);
 
 #endif

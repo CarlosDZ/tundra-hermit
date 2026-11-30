@@ -79,8 +79,12 @@ static void t_highlight(void) {
 static void lay(const char *text, size_t cur, int width, const char *label,
                 int crow, int ccol, int erow, int ecol) {
 	struct obuf o = {0};
-	struct render_in in = {"> ", "  ", text, strlen(text), NULL,
-	                       0,    0,    cur,  width};
+	struct render_in in = {.prompt = "> ",
+	                       .cont = "  ",
+	                       .text = text,
+	                       .len = strlen(text),
+	                       .cur = cur,
+	                       .width = width};
 	struct render_out ro;
 	render(&o, &in, 0, &ro);
 	int ok = ro.cur_row == crow && ro.cur_col == ccol && ro.end_row == erow &&
@@ -112,7 +116,15 @@ static void t_render(void) {
 	lay("e\xcc\x81x", 3, 10, "combining marks take no column", 0, 3, 0, 4);
 	struct obuf o = {0};
 	unsigned char st[3] = {ST_CMD, ST_CMD, ST_ERROR};
-	struct render_in in = {"> ", "  ", "abc", 3, st, 1, 2, 3, 20};
+	struct render_in in = {.prompt = "> ",
+	                       .cont = "  ",
+	                       .text = "abc",
+	                       .len = 3,
+	                       .st = st,
+	                       .sel_a = 1,
+	                       .sel_b = 2,
+	                       .cur = 3,
+	                       .width = 20};
 	struct render_out ro;
 	render(&o, &in, 2, &ro);
 	CHECK(strncmp(o.s, "\r\x1b[2A\x1b[J> ", 10) == 0,
@@ -160,15 +172,14 @@ static void t_torture(void) {
 			if (st[i] > ST_ERROR)
 				bad = 1;
 		struct obuf o = {0};
-		struct render_in in = {"> ",
-		                       "  ",
-		                       text,
-		                       n,
-		                       st,
-		                       0,
-		                       n / 2,
-		                       rnd() % (n + 1),
-		                       (int)(rnd() % 30) + 2};
+		struct render_in in = {.prompt = "> ",
+		                       .cont = "  ",
+		                       .text = text,
+		                       .len = n,
+		                       .st = st,
+		                       .sel_b = n / 2,
+		                       .cur = rnd() % (n + 1),
+		                       .width = (int)(rnd() % 30) + 2};
 		struct render_out ro;
 		render(&o, &in, (int)(rnd() % 3), &ro);
 		if (ro.cur_row > ro.end_row + 1 || ro.cur_col < 0)

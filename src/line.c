@@ -42,11 +42,16 @@ static void put(const char *s, size_t n) {
 
 static void puts_(const char *s) { put(s, strlen(s)); }
 
-static int term_width(void) {
+static void term_size(struct line *l) {
 	struct winsize ws;
-	if (ioctl(STDERR_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
-		return ws.ws_col;
-	return 80;
+	l->width = 80;
+	l->rows = 24;
+	if (ioctl(STDERR_FILENO, TIOCGWINSZ, &ws) == 0) {
+		if (ws.ws_col > 0)
+			l->width = ws.ws_col;
+		if (ws.ws_row > 0)
+			l->rows = ws.ws_row;
+	}
 }
 
 static int complete_cb(void *ctx, const char *s, size_t n) {
@@ -78,13 +83,15 @@ static int glob_cb(void *ctx, const char *word) {
 	return shell_glob_matches(ctx, word);
 }
 
-void line_init(struct line *l) {
+void line_init(struct line *l, const char *home) {
 	memset(l, 0, sizeof *l);
 	edit_init(&l->ed);
+	history_init(&l->file, home);
 }
 
 void line_free(struct line *l) {
 	edit_free(&l->ed);
+	history_free(&l->file);
 	sl_free(&l->hist);
 	ob_free(&l->in);
 }
@@ -119,17 +126,48 @@ static void set_shape(struct line *l) {
 	puts_(buf);
 }
 
+static struct edit_env env_of(struct line *l, struct shell *s) {
+	struct edit_env env = {complete_cb,  s, l->hist.v, l->hist.n, l->file.all.v,
+	                       l->file.all.n};
+	return env;
+}
+
 static void draw(struct line *l, struct shell *s, const char *prompt,
                  int final) {
 	struct edit *e = &l->ed;
-	size_t n = e->buf.n;
-	unsigned char *st = xmalloc(n + 1);
-	struct hl_env hl = {command_cb, glob_cb, s};
-	highlight(e->buf.s, n, &hl, st);
-	struct render_in in = {prompt, "  ", e->buf.s,           n,       st,
-	                       0,      0,    final ? n : e->cur, l->width};
-	if (!final)
-		edit_selection(e, &in.sel_a, &in.sel_b);
+	struct edit_env env = env_of(l, s);
+	struct render_in in;
+	memset(&in, 0, sizeof in);
+	in.cont = "  ";
+	in.width = l->width;
+	unsigned char *st = NULL;
+	if (e->searching && !final) {
+		in.prompt = "search: ";
+		in.text = e->query.s ? e->query.s : "";
+		in.len = e->query.n;
+		in.cur = in.len;
+		size_t room = l->rows > 4 ? (size_t)l->rows - 3 : 1;
+		if (room > 10)
+			room = 10;
+		size_t first = e->sel >= room ? e->sel - room + 1 : 0;
+		in.menu = e->matches + first;
+		in.nmenu = e->nmatch - first < room ? e->nmatch - first : room;
+		in.menu_sel = e->sel - first;
+	} else {
+		size_t n = e->buf.n;
+		st = xmalloc(n + 1);
+		struct hl_env hl = {command_cb, glob_cb, s};
+		highlight(e->buf.s, n, &hl, st);
+		in.prompt = prompt;
+		in.text = e->buf.s;
+		in.len = n;
+		in.st = st;
+		in.cur = final ? n : e->cur;
+		if (!final) {
+			edit_selection(e, &in.sel_a, &in.sel_b);
+			in.hint = edit_hint(e, &env);
+		}
+	}
 	struct obuf o = {0};
 	struct render_out ro;
 	render(&o, &in, l->prev_row, &ro);
@@ -186,7 +224,7 @@ static void help(struct line *l, struct shell *s, const char *prompt) {
 	enter_raw(l);
 	set_shape(l);
 	l->prev_row = 0;
-	l->width = term_width();
+	term_size(l);
 	mark_line_start(l->width);
 	draw(l, s, prompt, 0);
 }
@@ -209,16 +247,17 @@ int line_read(struct line *l, struct shell *s, const char *prompt,
 	sigemptyset(&sa.sa_mask);
 	sa.sa_handler = on_winch;
 	sigaction(SIGWINCH, &sa, NULL);
+	history_load(&l->file);
 	if (enter_raw(l) < 0)
 		return LINE_EOF;
 	set_shape(l);
-	l->width = term_width();
+	term_size(l);
 	l->prev_row = 0;
 	mark_line_start(l->width);
 	draw(l, s, prompt, 0);
 	int result;
 	for (;;) {
-		struct edit_env env = {complete_cb, s, l->hist.v, l->hist.n};
+		struct edit_env env = env_of(l, s);
 		struct key k;
 		const char *buf = l->in.s ? l->in.s : "";
 		size_t used = key_decode(buf, l->in.n, 0, &k);
@@ -239,7 +278,7 @@ int line_read(struct line *l, struct shell *s, const char *prompt,
 		if (used == 0) {
 			if (resized) {
 				resized = 0;
-				l->width = term_width();
+				term_size(l);
 				draw(l, s, prompt, 0);
 			}
 			if (wait_input(-1) < 0) {
@@ -254,7 +293,7 @@ int line_read(struct line *l, struct shell *s, const char *prompt,
 			}
 			continue;
 		}
-		if (k.code == 'j' && k.mods == MOD_CTRL) {
+		if (used == 1 && buf[0] == '\n') {
 			k.code = KEY_ENTER;
 			k.mods = 0;
 		}
@@ -271,6 +310,11 @@ int line_read(struct line *l, struct shell *s, const char *prompt,
 			help(l, s, prompt);
 			continue;
 		}
+		if (act == EDIT_SEARCH) {
+			history_load(&l->file);
+			env = env_of(l, s);
+			edit_search_update(e, &env);
+		}
 		set_shape(l);
 		if (l->in.n == 0)
 			draw(l, s, prompt, 0);
@@ -285,6 +329,8 @@ int line_read(struct line *l, struct shell *s, const char *prompt,
 	if (result == LINE_OK) {
 		res->n = 0;
 		ob_addn(res, e->buf.s, e->buf.n);
+		if (e->buf.n && e->buf.s[0] != ' ' && e->buf.s[0] != '\t')
+			history_add(&l->file, e->buf.s, e->buf.n);
 	}
 	return result;
 }

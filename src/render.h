@@ -14,6 +14,10 @@ struct render_in {
 	size_t sel_a, sel_b;
 	size_t cur;
 	int width;
+	const char *hint;
+	const char *const *menu;
+	size_t nmenu;
+	size_t menu_sel;
 };
 
 struct render_out {

@@ -4,6 +4,7 @@
 #include <termios.h>
 
 #include "edit.h"
+#include "history.h"
 #include "strops.h"
 #include "vars.h"
 
@@ -17,11 +18,13 @@ struct line {
 	struct obuf in;
 	int prev_row;
 	int width;
+	int rows;
 	int shape;
+	struct history file;
 	struct termios saved;
 };
 
-void line_init(struct line *l);
+void line_init(struct line *l, const char *home);
 void line_free(struct line *l);
 int line_read(struct line *l, struct shell *s, const char *prompt,
               struct obuf *out);

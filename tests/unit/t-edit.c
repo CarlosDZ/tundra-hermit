@@ -1,5 +1,6 @@
 #include "arena.c"
 #include "edit.c"
+#include "history.c"
 #include "keys.c"
 #include "parse.c"
 #include "strops.c"
@@ -8,6 +9,7 @@
 
 static struct edit ed;
 static char *hist[] = {"echo one", "ls -l"};
+static char *shared[] = {"git status", "make check all", "git commit -m x"};
 
 static int comp(void *ctx, const char *s, size_t n) {
 	(void)ctx;
@@ -19,7 +21,7 @@ static int comp(void *ctx, const char *s, size_t n) {
 	return nd || !pe.incomplete;
 }
 
-static const struct edit_env env = {comp, NULL, hist, 2};
+static const struct edit_env env = {comp, NULL, hist, 2, shared, 3};
 
 static const struct {
 	const char *name;
@@ -30,6 +32,8 @@ static const struct {
     {"Up", KEY_UP},      {"Down", KEY_DOWN}, {"Home", KEY_HOME},
     {"End", KEY_END},    {"Tab", KEY_TAB},
 };
+
+static int searched;
 
 static int feed(const char *seq, int *last) {
 	*last = EDIT_NONE;
@@ -72,7 +76,9 @@ static int feed(const char *seq, int *last) {
 			p += len;
 		}
 		int r = edit_key(&ed, &k, &env);
-		if (r != EDIT_NONE)
+		if (r == EDIT_SEARCH)
+			searched = 1;
+		else if (r != EDIT_NONE)
 			*last = r;
 	}
 	return 0;
@@ -267,6 +273,42 @@ static void t_visual(void) {
 	r("|abc", 'n', "v<Esc>", "|abc", 'n');
 }
 
+static void t_history(void) {
+	searched = 0;
+	r("|", 'i', "<C-r>ls<CR>", "ls -l|", 'i');
+	CHECK(searched, "Ctrl+R asks for the shared history to be read again");
+	r("|", 'i', "<C-r>git<CR>", "git commit -m x|", 'i');
+	r("|", 'i', "<C-r>git<C-j><CR>", "git status|", 'i');
+	r("|", 'i', "<C-r>git<C-j><C-k><CR>", "git commit -m x|", 'i');
+	r("|", 'i', "<C-r>git<Down><Down><Down><CR>", "git status|", 'i');
+	r("dr|aft", 'i', "<C-r>git<Esc>", "dr|aft", 'i');
+	r("dr|aft", 'i', "<C-r>git<C-c>", "dr|aft", 'i');
+	r("draft|", 'i', "<C-r><BS><BS><BS><BS><BS>mak<CR>", "make check all|",
+	  'i');
+	r("|abc", 'n', "/<CR>", "|abc", 'n');
+	r("|", 'n', "/sta<Tab>", "git status|", 'i');
+	r("|", 'i', "<C-r>git com<C-w>sta<CR>", "git status|", 'i');
+	r("git c|", 'i', "<C-l>", "git commit -m x|", 'i');
+	r("make |", 'i', "<A-l>", "make check|", 'i');
+	r("make |", 'i', "<A-l><A-l>", "make check all|", 'i');
+	r("git c|", 'i', "<Right>", "git commit -m x|", 'i');
+	r("git c|", 'i', "<End>", "git commit -m x|", 'i');
+	r("g|it c", 'i', "<C-l>", "g|it c", 'i');
+	r("ech|", 'i', "<C-l>", "echo one|", 'i');
+	r("zzz|", 'i', "<C-l>", "zzz|", 'i');
+	r("|", 'i', "!! ", "ls -l |", 'i');
+	r("|", 'i', "sudo !!<CR>", "sudo ls -l|", 'i');
+	row("|", 'i', "sudo !!<CR><CR>", "sudo ls -l|", 'i', EDIT_ACCEPT);
+	r("|", 'i', "echo !$<CR>", "echo -l|", 'i');
+	r("|", 'i', "!ec ", "echo one |", 'i');
+	r("|", 'i', "!git ", "git commit -m x |", 'i');
+	row("|", 'i', "[ ! -f x ]<CR>", "[ ! -f x ]|", 'i', EDIT_ACCEPT);
+	row("|", 'i', "echo '!!'<CR>", "echo '!!'|", 'i', EDIT_ACCEPT);
+	row("|", 'i', "test a != b<CR>", "test a != b|", 'i', EDIT_ACCEPT);
+	r("|", 'i', "echo a!b ", "echo a!b |", 'i');
+	r("|", 'i', "!! <Esc>u", "|", 'n');
+}
+
 static void t_keys(void) {
 	struct key k;
 	size_t n;
@@ -378,6 +420,7 @@ int main(void) {
 	t_motions();
 	t_operators();
 	t_visual();
+	t_history();
 	t_keys();
 	edit_free(&ed);
 	return test_summary();
