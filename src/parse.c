@@ -499,7 +499,8 @@ static void lex_param(struct ps *p, struct wb *w, int dq) {
 		adv(p);
 	struct wb aw;
 	wb_init(&aw, p);
-	lex_until_brace(p, &aw, dq, line, col);
+	int pattern = pt->op >= PARAM_SUFFIX;
+	lex_until_brace(p, &aw, pattern ? 0 : dq, line, col);
 	pt->arg = wb_word(&aw, line, col);
 	if (!failed(p))
 		wb_part(w, pt);

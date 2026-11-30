@@ -19,6 +19,10 @@ standard input when that is not a terminal.
 As every shell, the status of the last command. hermit itself exits with `2` on
 invalid usage or a syntax error, and with `1` when it cannot read a script.
 
+A script stops at the first command that fails without a check (`if`, `while`,
+`&&`, `||` or `!`) and exits with its status. With `-c`, as on the command
+line, hermit goes on after a failure.
+
 ## Tests
 
 `make check-unit` builds and runs the unit tests with ASan and UBSan.

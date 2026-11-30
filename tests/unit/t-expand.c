@@ -177,6 +177,8 @@ static void t_params(void) {
 	xw("${f%%.*} ${f#*.} ${f%.*} ${f##*.}", "archive|tar.gz|archive.tar|gz");
 	xw("${files%.c}", "a|b");
 	xw("\"${files%.c}\"", "a b");
+	xw("\"${f%%.*}\" \"${f#*.}\" \"${f#'*'}\"",
+	   "archive|tar.gz|archive.tar.gz");
 	xw("${nope:-d} ${nope-d} ${e1:-d} ${empty:-d} ${x:-d}", "d|d|d|d|a|b");
 	xw("${e1-d}", "''");
 	xw("${x:+alt} ${nope:+alt}", "alt");

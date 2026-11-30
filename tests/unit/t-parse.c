@@ -91,6 +91,8 @@ static void words(void) {
 	     "${#})");
 	same("echo \"${x:+set}\" ${y=v} ${z?no}",
 	     "(cmd echo \"${x:+'set'}\" ${y=v} ${z?no})");
+	same("echo \"${f%%.*}\" \"${f#'*'}\"",
+	     "(cmd echo \"${f%%.*}\" \"${f#'*'}\")");
 	same("echo $(ls | wc -l) `uname -s`",
 	     "(cmd echo $((pipe (cmd ls) (cmd wc -l))) $((cmd uname -s)))");
 	same("echo \"Kernel: `uname -s`\"",

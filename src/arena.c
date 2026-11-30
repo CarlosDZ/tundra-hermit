@@ -5,6 +5,7 @@
 
 #include "arena.h"
 
+#define ARENA_FIRST 1024
 #define ARENA_CHUNK 65536
 
 struct arena_chunk {
@@ -29,7 +30,11 @@ void *arena_alloc(struct arena *a, size_t n) {
 		n = align;
 	struct arena_chunk *c = a->head;
 	if (!c || c->size - c->used < n) {
-		size_t size = n > ARENA_CHUNK ? n : ARENA_CHUNK;
+		size_t size = c ? c->size * 2 : ARENA_FIRST;
+		if (size > ARENA_CHUNK)
+			size = ARENA_CHUNK;
+		if (size < n)
+			size = n;
 		c = malloc(sizeof *c + size);
 		if (!c)
 			arena_oom();
@@ -42,6 +47,27 @@ void *arena_alloc(struct arena *a, size_t n) {
 	c->used += n;
 	memset(p, 0, n);
 	return p;
+}
+
+void *xmalloc(size_t n) {
+	void *p = malloc(n ? n : 1);
+	if (!p)
+		arena_oom();
+	return p;
+}
+
+void *xrealloc(void *p, size_t n) {
+	p = realloc(p, n ? n : 1);
+	if (!p)
+		arena_oom();
+	return p;
+}
+
+char *xstrdup(const char *s) {
+	size_t n = strlen(s);
+	char *d = xmalloc(n + 1);
+	memcpy(d, s, n + 1);
+	return d;
 }
 
 char *arena_strndup(struct arena *a, const char *s, size_t n) {

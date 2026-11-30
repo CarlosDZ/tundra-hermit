@@ -5,20 +5,10 @@
 #include "arena.h"
 #include "vars.h"
 
-static void *xmalloc(size_t n) {
-	void *p = malloc(n ? n : 1);
-	if (!p)
-		arena_oom();
-	return p;
-}
-
 void sl_push(struct strlist *l, const char *s, size_t n) {
 	if (l->n + 1 >= l->cap) {
 		size_t cap = l->cap ? l->cap * 2 : 8;
-		char **v = realloc(l->v, cap * sizeof *v);
-		if (!v)
-			arena_oom();
-		l->v = v;
+		l->v = xrealloc(l->v, cap * sizeof *l->v);
 		l->cap = cap;
 	}
 	char *c = xmalloc(n + 1);

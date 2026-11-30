@@ -12,6 +12,9 @@ struct arena {
 _Noreturn void arena_oom(void);
 void arena_init(struct arena *a);
 void *arena_alloc(struct arena *a, size_t n);
+void *xmalloc(size_t n);
+void *xrealloc(void *p, size_t n);
+char *xstrdup(const char *s);
 char *arena_strndup(struct arena *a, const char *s, size_t n);
 void arena_free(struct arena *a);
 
