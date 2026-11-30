@@ -246,6 +246,9 @@ static const char *ex_home(void *ctx, const char *user) {
 static const struct expand_ops ex_ops = {ex_sub, ex_list_dir, ex_stat_path,
                                          ex_home};
 
+static const struct expand_ops ex_glob_ops = {NULL, ex_list_dir, ex_stat_path,
+                                              ex_home};
+
 static void ex_expand_setup(struct shell *s, struct expand *e,
                             struct arena *a) {
 	memset(e, 0, sizeof *e);
@@ -485,6 +488,26 @@ static int ex_redirs(struct shell *s, struct redir *r, struct saved *sv,
 		close(fd);
 	}
 	return 0;
+}
+
+int shell_glob_matches(struct shell *s, const char *text) {
+	struct arena a;
+	arena_init(&a);
+	struct parse_error pe;
+	struct node *n = parse_program(&a, text, strlen(text), &pe);
+	int ok = 1;
+	if (n && n->kind == NODE_CMD && n->words && !n->words->next && !n->env &&
+	    !n->redirs) {
+		struct expand e;
+		ex_expand_setup(s, &e, &a);
+		e.strict = 0;
+		e.ops = &ex_glob_ops;
+		struct strlist l = {0};
+		ok = expand_word(&e, n->words, 1, &l) == 0;
+		sl_free(&l);
+	}
+	arena_free(&a);
+	return ok;
 }
 
 int shell_find_path(struct shell *s, const char *name, char *buf, size_t n) {

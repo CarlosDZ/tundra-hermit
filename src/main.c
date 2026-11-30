@@ -9,6 +9,7 @@
 #include "cli.h"
 #include "exec.h"
 #include "jobs.h"
+#include "line.h"
 #include "parse.h"
 #include "strops.h"
 
@@ -38,19 +39,10 @@ static int read_source(const char *path, struct obuf *b) {
 	return rc;
 }
 
-static int incomplete(const char *src, size_t len) {
-	struct arena a;
-	arena_init(&a);
-	struct parse_error pe;
-	struct node *n = parse_program(&a, src, len, &pe);
-	arena_free(&a);
-	return !n && pe.incomplete;
-}
-
 static int repl(struct shell *s) {
-	struct obuf acc = {0};
-	char *line = NULL;
-	size_t cap = 0;
+	struct line l;
+	line_init(&l);
+	struct obuf text = {0};
 	for (;;) {
 		if (s->jobctl) {
 			jobs_poll(s);
@@ -58,17 +50,10 @@ static int repl(struct shell *s) {
 		} else {
 			shell_reap(s);
 		}
-		fputs(acc.n ? "  " : "> ", stderr);
-		shell_interrupted = 0;
-		ssize_t n = getline(&line, &cap, stdin);
-		if (n < 0) {
-			clearerr(stdin);
-			if (shell_interrupted) {
-				acc.n = 0;
-				fputc('\n', stderr);
-				continue;
-			}
-			fputc('\n', stderr);
+		int r = line_read(&l, s, "> ", &text);
+		if (r == LINE_CANCEL)
+			continue;
+		if (r == LINE_EOF) {
 			if (s->jobctl && s->jobs && !s->exit_warn) {
 				jobs_warn(s);
 				s->exit_warn = 1;
@@ -78,18 +63,14 @@ static int repl(struct shell *s) {
 				jobs_hangup(s);
 			break;
 		}
-		ob_addn(&acc, line, (size_t)n);
-		if (incomplete(acc.s, acc.n))
-			continue;
 		s->exit_armed = s->exit_warn;
 		s->exit_warn = 0;
-		shell_run(s, acc.s, acc.n);
-		acc.n = 0;
+		shell_run(s, text.s, text.n);
 		if (shell_done(s))
 			break;
 	}
-	free(line);
-	ob_free(&acc);
+	line_free(&l);
+	ob_free(&text);
 	return s->status;
 }
 

@@ -47,7 +47,7 @@ check-unit: $(UNIT_TESTS)
 
 PTY_TESTS = $(patsubst tests/pty/%.c,$(TEST_BUILD)/pty/%,$(wildcard tests/pty/*.c))
 
-$(TEST_BUILD)/pty/%: tests/pty/%.c tests/unit/test.h
+$(TEST_BUILD)/pty/%: tests/pty/%.c tests/pty/pty.h tests/unit/test.h
 	@mkdir -p $(dir $@)
 	$(CC) $(TUNDRA_STD) $(CFLAGS) -Itests/unit $(TUNDRA_DEFS) -o $@ $<
 

@@ -1,0 +1,29 @@
+#ifndef HERMIT_LINE_H
+#define HERMIT_LINE_H
+
+#include <termios.h>
+
+#include "edit.h"
+#include "strops.h"
+#include "vars.h"
+
+struct shell;
+
+enum { LINE_OK, LINE_EOF, LINE_CANCEL };
+
+struct line {
+	struct edit ed;
+	struct strlist hist;
+	struct obuf in;
+	int prev_row;
+	int width;
+	int shape;
+	struct termios saved;
+};
+
+void line_init(struct line *l);
+void line_free(struct line *l);
+int line_read(struct line *l, struct shell *s, const char *prompt,
+              struct obuf *out);
+
+#endif

@@ -98,5 +98,6 @@ int shell_setvar(struct shell *s, const char *name, char *const *vals,
 void shell_reap(struct shell *s);
 int shell_wait(struct shell *s, pid_t pid);
 int shell_out(const char *buf, size_t n);
+int shell_glob_matches(struct shell *s, const char *text);
 
 #endif
