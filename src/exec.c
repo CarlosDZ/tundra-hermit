@@ -15,6 +15,7 @@
 
 #include "builtins.h"
 #include "exec.h"
+#include "jobs.h"
 #include "parse.h"
 #include "strops.h"
 
@@ -59,45 +60,101 @@ static void on_interrupt(int sig) {
 	shell_interrupted = 1;
 }
 
-static const int job_signals[] = {SIGINT,  SIGQUIT, SIGTERM,
-                                  SIGTSTP, SIGTTIN, SIGTTOU};
+static struct shell *hup_shell;
+
+static void on_hangup(int sig) {
+	if (hup_shell && hup_shell->jobctl)
+		jobs_hangup(hup_shell);
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sigemptyset(&sa.sa_mask);
+	sa.sa_handler = SIG_DFL;
+	sigaction(sig, &sa, NULL);
+	raise(sig);
+}
+
+static const int shell_sigs[] = {SIGINT,  SIGQUIT, SIGTERM, SIGHUP,
+                                 SIGTSTP, SIGTTIN, SIGTTOU};
 
 void shell_signals(struct shell *s) {
 	struct sigaction sa;
 	memset(&sa, 0, sizeof sa);
 	sigemptyset(&sa.sa_mask);
-	for (size_t i = 0; i < sizeof job_signals / sizeof job_signals[0]; i++) {
-		sa.sa_handler = job_signals[i] == SIGINT ? on_interrupt : SIG_IGN;
-		sigaction(job_signals[i], &sa, NULL);
+	for (size_t i = 0; i < sizeof shell_sigs / sizeof shell_sigs[0]; i++) {
+		int sig = shell_sigs[i];
+		sa.sa_handler = sig == SIGINT   ? on_interrupt
+		                : sig == SIGHUP ? on_hangup
+		                                : SIG_IGN;
+		sigaction(sig, &sa, NULL);
 	}
+	hup_shell = s;
 	s->interactive = 1;
 }
 
-static void ex_default_signals(struct shell *s) {
+static void ex_default_signals(struct shell *s, int full) {
 	if (!s->interactive)
 		return;
 	struct sigaction sa;
 	memset(&sa, 0, sizeof sa);
 	sigemptyset(&sa.sa_mask);
 	sa.sa_handler = SIG_DFL;
-	for (size_t i = 0; i < sizeof job_signals / sizeof job_signals[0]; i++)
-		sigaction(job_signals[i], &sa, NULL);
+	for (size_t i = 0; i < sizeof shell_sigs / sizeof shell_sigs[0]; i++) {
+		int sig = shell_sigs[i];
+		if (!full && (sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU))
+			continue;
+		sigaction(sig, &sa, NULL);
+	}
 }
 
-static pid_t ex_fork(struct shell *s) {
+enum { FORK_PLAIN, FORK_JOB, FORK_DETACH };
+
+static pid_t ex_fork(struct shell *s, struct job *j, int how) {
 	fflush(NULL);
+	int jc = s->jobctl && j;
 	pid_t pid = fork();
 	if (pid < 0) {
 		shell_error(s, "cannot fork: %s", strerror(errno));
 		return -1;
 	}
 	if (pid == 0) {
-		ex_default_signals(s);
+		if (jc) {
+			pid_t pg = j->pgid ? j->pgid : getpid();
+			setpgid(0, pg);
+			if (j->fg)
+				tcsetpgrp(s->tty, pg);
+		}
+		ex_default_signals(s, how != FORK_PLAIN || !s->jobctl);
 		s->interactive = 0;
+		s->jobctl = 0;
+		s->jobs = NULL;
 		s->subshell = 1;
 		s->nbg = 0;
+		return 0;
+	}
+	if (j) {
+		if (jc)
+			setpgid(pid, j->pgid ? j->pgid : pid);
+		if (!j->pgid)
+			j->pgid = pid;
+		job_add_pid(j, pid);
+		if (jc && j->fg)
+			tcsetpgrp(s->tty, j->pgid);
 	}
 	return pid;
+}
+
+static struct job *ex_job(struct node *n, char **argv, int fg) {
+	if (n && n->text)
+		return job_new(n->text, fg);
+	struct obuf b = {0};
+	for (size_t i = 0; argv && argv[i]; i++) {
+		if (i)
+			ob_add(&b, ' ');
+		ob_adds(&b, argv[i]);
+	}
+	struct job *j = job_new(b.s ? b.s : "", fg);
+	ob_free(&b);
+	return j;
 }
 
 static _Noreturn void ex_child_exit(struct shell *s, int st) {
@@ -112,8 +169,10 @@ static int ex_wait(struct shell *s, pid_t pid) {
 		if (errno != EINTR)
 			return 127;
 	if (WIFSIGNALED(ws)) {
-		if (WTERMSIG(ws) == SIGINT && shell_interrupted && s->ctl == CTL_NONE)
+		if (WTERMSIG(ws) == SIGINT && shell_interrupted && s->ctl == CTL_NONE) {
 			s->ctl = CTL_INTR;
+			s->ctl_n = 130;
+		}
 		return 128 + WTERMSIG(ws);
 	}
 	shell_interrupted = 0;
@@ -217,7 +276,7 @@ static int ex_sub(void *ctx, struct node *n, char **out, size_t *len) {
 		shell_error(s, "cannot make a pipe: %s", strerror(errno));
 		return -1;
 	}
-	pid_t pid = ex_fork(s);
+	pid_t pid = ex_fork(s, NULL, FORK_PLAIN);
 	if (pid < 0) {
 		close(p[0]);
 		close(p[1]);
@@ -515,7 +574,7 @@ int shell_exec(struct shell *s, char **argv) {
 		return rc;
 	char **env = vars_environ(&s->vars);
 	int was = s->interactive;
-	ex_default_signals(s);
+	ex_default_signals(s, 1);
 	fflush(NULL);
 	int err = ex_execve(path, argv, env);
 	if (was)
@@ -670,8 +729,10 @@ static int ex_external(struct shell *s, struct node *n, char **argv,
 			_exit(1);
 		ex_exec_child(s, path, argv, env);
 	}
-	pid_t pid = ex_fork(s);
+	struct job *j = ex_job(n, argv, 1);
+	pid_t pid = ex_fork(s, j, FORK_JOB);
 	if (pid < 0) {
+		job_free(j);
 		vars_environ_free(env);
 		return 1;
 	}
@@ -681,7 +742,7 @@ static int ex_external(struct shell *s, struct node *n, char **argv,
 		ex_exec_child(s, path, argv, env);
 	}
 	vars_environ_free(env);
-	return ex_wait(s, pid);
+	return job_foreground(s, j);
 }
 
 static int ex_dispatch(struct shell *s, struct node *n, char **argv,
@@ -797,12 +858,7 @@ out:
 }
 
 static int ex_pipe(struct shell *s, struct node *n) {
-	size_t k = 0;
-	for (struct node *c = n->a; c; c = c->next)
-		k++;
-	pid_t *pids = xmalloc(k * sizeof *pids);
-	int *sts = xmalloc(k * sizeof *sts);
-	size_t started = 0;
+	struct job *j = ex_job(n, NULL, 1);
 	int in = -1, failed = 0;
 	for (struct node *c = n->a; c; c = c->next) {
 		int p[2] = {-1, -1};
@@ -811,7 +867,7 @@ static int ex_pipe(struct shell *s, struct node *n) {
 			failed = 1;
 			break;
 		}
-		pid_t pid = ex_fork(s);
+		pid_t pid = ex_fork(s, j, FORK_JOB);
 		if (pid < 0) {
 			if (p[0] >= 0) {
 				close(p[0]);
@@ -835,7 +891,6 @@ static int ex_pipe(struct shell *s, struct node *n) {
 			int st = ex_run(s, c);
 			ex_child_exit(s, st);
 		}
-		pids[started++] = pid;
 		if (in >= 0)
 			close(in);
 		if (p[1] >= 0)
@@ -844,19 +899,12 @@ static int ex_pipe(struct shell *s, struct node *n) {
 	}
 	if (in >= 0)
 		close(in);
-	for (size_t i = 0; i < started; i++)
-		sts[i] = ex_wait(s, pids[i]);
-	int res = failed ? 1 : 0;
-	for (size_t i = started; !res && i-- > 0;) {
-		if (sts[i] == 0)
-			continue;
-		if (i + 1 < k && sts[i] == 128 + SIGPIPE)
-			continue;
-		res = sts[i];
+	if (j->n == 0) {
+		job_free(j);
+		return 1;
 	}
-	free(pids);
-	free(sts);
-	return res;
+	int st = job_foreground(s, j);
+	return failed ? 1 : st;
 }
 
 static void ex_add_bg(struct shell *s, pid_t pid) {
@@ -882,8 +930,10 @@ static void ex_null_fds(int all) {
 		close(fd);
 }
 
-static _Noreturn void ex_bg_child(struct shell *s, struct node *n, int detach) {
-	ex_null_fds(detach);
+static _Noreturn void ex_bg_child(struct shell *s, struct node *n, int detach,
+                                  int null_in) {
+	if (null_in || detach)
+		ex_null_fds(detach);
 	if (n->a && n->a->kind == NODE_CMD)
 		s->tail = n->a;
 	int st = ex_run(s, n->a);
@@ -891,12 +941,26 @@ static _Noreturn void ex_bg_child(struct shell *s, struct node *n, int detach) {
 }
 
 static int ex_bg(struct shell *s, struct node *n) {
+	if (!n->flag && s->jobctl) {
+		struct job *j = ex_job(n->a, NULL, 0);
+		pid_t pid = ex_fork(s, j, FORK_JOB);
+		if (pid < 0) {
+			job_free(j);
+			return ex_leaf(s, n, 1);
+		}
+		if (pid == 0)
+			ex_bg_child(s, n, 0, 0);
+		jobs_add(s, j);
+		s->last_bg = pid;
+		fprintf(stderr, "[%d] %ld\n", j->id, (long)pid);
+		return 0;
+	}
 	if (!n->flag) {
-		pid_t pid = ex_fork(s);
+		pid_t pid = ex_fork(s, NULL, FORK_PLAIN);
 		if (pid < 0)
 			return ex_leaf(s, n, 1);
 		if (pid == 0)
-			ex_bg_child(s, n, 0);
+			ex_bg_child(s, n, 0, 1);
 		ex_add_bg(s, pid);
 		return 0;
 	}
@@ -905,7 +969,7 @@ static int ex_bg(struct shell *s, struct node *n) {
 		shell_error(s, "cannot make a pipe: %s", strerror(errno));
 		return ex_leaf(s, n, 1);
 	}
-	pid_t mid = ex_fork(s);
+	pid_t mid = ex_fork(s, NULL, FORK_DETACH);
 	if (mid < 0) {
 		close(p[0]);
 		close(p[1]);
@@ -917,7 +981,7 @@ static int ex_bg(struct shell *s, struct node *n) {
 		pid_t g = fork();
 		if (g == 0) {
 			close(p[1]);
-			ex_bg_child(s, n, 1);
+			ex_bg_child(s, n, 1, 1);
 		}
 		ssize_t w = write(p[1], &g, sizeof g);
 		_exit(w == (ssize_t)sizeof g && g > 0 ? 0 : 1);
@@ -938,9 +1002,12 @@ static int ex_bg(struct shell *s, struct node *n) {
 }
 
 static int ex_subshell(struct shell *s, struct node *n) {
-	pid_t pid = ex_fork(s);
-	if (pid < 0)
+	struct job *j = ex_job(n, NULL, 1);
+	pid_t pid = ex_fork(s, j, FORK_JOB);
+	if (pid < 0) {
+		job_free(j);
 		return 1;
+	}
 	if (pid == 0) {
 		struct arena a;
 		arena_init(&a);
@@ -951,7 +1018,7 @@ static int ex_subshell(struct shell *s, struct node *n) {
 		int st = ex_run(s, n->a);
 		ex_child_exit(s, st);
 	}
-	return ex_wait(s, pid);
+	return job_foreground(s, j);
 }
 
 static int ex_loop_ctl(struct shell *s) {
@@ -1210,8 +1277,10 @@ static int ex_run(struct shell *s, struct node *n) {
 	if (!n)
 		return 0;
 	if (shell_interrupted && s->interactive && !s->subshell) {
-		if (s->ctl == CTL_NONE)
+		if (s->ctl == CTL_NONE) {
 			s->ctl = CTL_INTR;
+			s->ctl_n = 130;
+		}
 		return 130;
 	}
 	s->line = n->line;
@@ -1309,8 +1378,10 @@ int shell_run(struct shell *s, const char *src, size_t len) {
 		shell_error(s, "stopped: unchecked failure with status %d", st);
 		break;
 	case CTL_INTR:
-		st = 130;
+		st = s->ctl_n;
 		s->ctl = CTL_NONE;
+		if (st == 130 && s->interactive)
+			fputc('\n', stderr);
 		shell_interrupted = 0;
 		break;
 	default:
@@ -1409,6 +1480,7 @@ void shell_reap(struct shell *s) {
 
 void shell_init(struct shell *s, char *const *envp) {
 	memset(s, 0, sizeof *s);
+	s->tty = -1;
 	vars_init(&s->vars);
 	vars_import(&s->vars, envp);
 	s->pid = (long)getpid();
@@ -1450,6 +1522,13 @@ void shell_free(struct shell *s) {
 		arena_free(&k->arena);
 		free(k);
 	}
+	while (s->jobs) {
+		struct job *j = s->jobs;
+		s->jobs = j->next;
+		job_free(j);
+	}
+	if (s->tty >= 0)
+		close(s->tty);
 	free(s->bg);
 	s->bg = NULL;
 	s->nbg = s->capbg = 0;

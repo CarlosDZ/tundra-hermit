@@ -11,9 +11,12 @@
 
 #include "builtins.h"
 #include "exec.h"
+#include "jobs.h"
 #include "strops.h"
 
 #define SOURCE_MAX (64 << 20)
+
+static struct job *bi_job(struct shell *s, const char *who, const char *spec);
 
 static int bi_num(const char *s, long *out) {
 	char *end;
@@ -137,6 +140,18 @@ static int bi_exit(struct shell *s, int argc, char **argv) {
 	int code;
 	if (bi_code(s, "exit", argc, argv, &code) < 0)
 		return 2;
+	if (s->jobctl) {
+		jobs_poll(s);
+		jobs_notify(s);
+	}
+	if (s->jobctl && s->jobs) {
+		if (!s->exit_armed) {
+			jobs_warn(s);
+			s->exit_warn = 1;
+			return s->status;
+		}
+		jobs_hangup(s);
+	}
 	s->ctl = CTL_EXIT;
 	s->ctl_n = code;
 	return code;
@@ -494,7 +509,51 @@ static int bi_shift(struct shell *s, int argc, char **argv) {
 	return 0;
 }
 
+static int bi_wait_job(struct shell *s, struct job *j) {
+	int fg = j->fg;
+	j->fg = 0;
+	job_wait(s, j);
+	j->fg = fg;
+	if (j->state == JOB_STOPPED)
+		return 128 + SIGTSTP;
+	int st = job_status(j);
+	jobs_remove(s, j);
+	return st;
+}
+
+static int bi_wait_jobs(struct shell *s, int argc, char **argv) {
+	jobs_poll(s);
+	if (argc == 1) {
+		struct job *j = s->jobs;
+		while (j) {
+			struct job *next = j->next;
+			if (j->state == JOB_RUNNING)
+				bi_wait_job(s, j);
+			j = next;
+		}
+		return 0;
+	}
+	int st = 0;
+	for (int i = 1; i < argc; i++) {
+		struct job *j;
+		if (argv[i][0] == '%') {
+			j = bi_job(s, "wait", argv[i]);
+		} else {
+			long pid;
+			if (bi_num(argv[i], &pid) < 0 || pid <= 0) {
+				shell_error(s, "wait: %s is not a process id", argv[i]);
+				return 2;
+			}
+			j = jobs_of_pid(s, (pid_t)pid);
+		}
+		st = j ? bi_wait_job(s, j) : 127;
+	}
+	return st;
+}
+
 static int bi_wait(struct shell *s, int argc, char **argv) {
+	if (s->jobctl)
+		return bi_wait_jobs(s, argc, argv);
 	if (argc == 1) {
 		while (s->nbg > 0) {
 			pid_t pid = s->bg[--s->nbg];
@@ -605,34 +664,6 @@ static int bi_umask(struct shell *s, int argc, char **argv) {
 	return 0;
 }
 
-static const struct {
-	const char *name;
-	int sig;
-} bi_sigs[] = {
-    {"HUP", SIGHUP},       {"INT", SIGINT},   {"QUIT", SIGQUIT},
-    {"ILL", SIGILL},       {"TRAP", SIGTRAP}, {"ABRT", SIGABRT},
-    {"BUS", SIGBUS},       {"FPE", SIGFPE},   {"KILL", SIGKILL},
-    {"USR1", SIGUSR1},     {"SEGV", SIGSEGV}, {"USR2", SIGUSR2},
-    {"PIPE", SIGPIPE},     {"ALRM", SIGALRM}, {"TERM", SIGTERM},
-    {"CHLD", SIGCHLD},     {"CONT", SIGCONT}, {"STOP", SIGSTOP},
-    {"TSTP", SIGTSTP},     {"TTIN", SIGTTIN}, {"TTOU", SIGTTOU},
-    {"URG", SIGURG},       {"XCPU", SIGXCPU}, {"XFSZ", SIGXFSZ},
-    {"VTALRM", SIGVTALRM}, {"PROF", SIGPROF}, {"WINCH", SIGWINCH},
-    {"IO", SIGIO},         {"PWR", SIGPWR},   {"SYS", SIGSYS},
-};
-
-static int bi_signal(const char *s) {
-	long n;
-	if (bi_num(s, &n) == 0)
-		return n >= 0 && n < 65 ? (int)n : -1;
-	if (strncasecmp(s, "SIG", 3) == 0)
-		s += 3;
-	for (size_t i = 0; i < sizeof bi_sigs / sizeof bi_sigs[0]; i++)
-		if (strcasecmp(s, bi_sigs[i].name) == 0)
-			return bi_sigs[i].sig;
-	return -1;
-}
-
 static int bi_kill_list(struct shell *s, int argc, char **argv) {
 	struct obuf b = {0};
 	if (argc > 2) {
@@ -641,23 +672,39 @@ static int bi_kill_list(struct shell *s, int argc, char **argv) {
 			shell_error(s, "kill: %s is not a number", argv[2]);
 			return 2;
 		}
-		if (n > 128)
-			n -= 128;
-		for (size_t i = 0; i < sizeof bi_sigs / sizeof bi_sigs[0]; i++) {
-			if (bi_sigs[i].sig == n) {
-				ob_adds(&b, bi_sigs[i].name);
-				ob_add(&b, '\n');
-				return bi_print(&b);
-			}
+		const char *name = sig_name(n > 128 ? (int)n - 128 : (int)n);
+		if (!name) {
+			shell_error(s, "kill: %s is not a signal", argv[2]);
+			return 1;
 		}
-		shell_error(s, "kill: %s is not a signal", argv[2]);
-		return 1;
+		ob_adds(&b, name);
+		ob_add(&b, '\n');
+		return bi_print(&b);
 	}
-	for (size_t i = 0; i < sizeof bi_sigs / sizeof bi_sigs[0]; i++) {
-		ob_adds(&b, bi_sigs[i].name);
-		ob_add(&b, i + 1 < sizeof bi_sigs / sizeof bi_sigs[0] ? ' ' : '\n');
+	for (int sig = 1; sig < 65; sig++) {
+		const char *name = sig_name(sig);
+		if (!name)
+			continue;
+		if (b.n)
+			ob_add(&b, ' ');
+		ob_adds(&b, name);
 	}
+	ob_add(&b, '\n');
 	return bi_print(&b);
+}
+
+static struct job *bi_job(struct shell *s, const char *who, const char *spec) {
+	if (!s->jobctl) {
+		shell_error(s, "%s: there is no job control", who);
+		return NULL;
+	}
+	jobs_poll(s);
+	int err;
+	struct job *j = job_find(s->jobs, s->cur_job, s->prev_job, spec, &err);
+	if (!j)
+		shell_error(s, "%s: %s: %s", who, spec ? spec : "%+",
+		            err == -2 ? "more than one job matches" : "no such job");
+	return j;
 }
 
 static int bi_kill(struct shell *s, int argc, char **argv) {
@@ -666,7 +713,7 @@ static int bi_kill(struct shell *s, int argc, char **argv) {
 		return bi_kill_list(s, argc, argv);
 	if (i < argc &&
 	    (strcmp(argv[i], "-s") == 0 || strcmp(argv[i], "-n") == 0)) {
-		if (i + 1 >= argc || (sig = bi_signal(argv[i + 1])) < 0) {
+		if (i + 1 >= argc || (sig = sig_number(argv[i + 1])) < 0) {
 			shell_error(s, "kill: bad signal");
 			return 2;
 		}
@@ -674,7 +721,7 @@ static int bi_kill(struct shell *s, int argc, char **argv) {
 	} else if (i < argc && strcmp(argv[i], "--") == 0) {
 		i++;
 	} else if (i < argc && argv[i][0] == '-' && argv[i][1]) {
-		if ((sig = bi_signal(argv[i] + 1)) < 0) {
+		if ((sig = sig_number(argv[i] + 1)) < 0) {
 			shell_error(s, "kill: %s is not a signal", argv[i] + 1);
 			return 2;
 		}
@@ -688,6 +735,21 @@ static int bi_kill(struct shell *s, int argc, char **argv) {
 	}
 	int st = 0;
 	for (; i < argc; i++) {
+		if (argv[i][0] == '%') {
+			struct job *j = bi_job(s, "kill", argv[i]);
+			if (!j) {
+				st = 1;
+				continue;
+			}
+			if (killpg(j->pgid, sig) < 0) {
+				shell_error(s, "kill: %s: %s", argv[i], strerror(errno));
+				st = 1;
+			} else if (j->state == JOB_STOPPED &&
+			           (sig == SIGTERM || sig == SIGHUP)) {
+				killpg(j->pgid, SIGCONT);
+			}
+			continue;
+		}
 		long pid;
 		if (bi_num(argv[i], &pid) < 0) {
 			shell_error(s, "kill: %s is not a process id", argv[i]);
@@ -698,6 +760,62 @@ static int bi_kill(struct shell *s, int argc, char **argv) {
 			shell_error(s, "kill: %ld: %s", pid, strerror(errno));
 			st = 1;
 		}
+	}
+	return st;
+}
+
+static int bi_jobs(struct shell *s, int argc, char **argv) {
+	int pids = 0;
+	for (int i = 1; i < argc; i++) {
+		if (strcmp(argv[i], "-p") != 0) {
+			shell_error(s, "jobs: unknown option %s", argv[i]);
+			return 2;
+		}
+		pids = 1;
+	}
+	if (!s->jobctl)
+		return 0;
+	jobs_poll(s);
+	struct obuf b = {0};
+	for (struct job *j = s->jobs; j; j = j->next) {
+		if (pids) {
+			char buf[32];
+			snprintf(buf, sizeof buf, "%ld\n", (long)j->pgid);
+			ob_adds(&b, buf);
+		} else {
+			job_describe(j, j->id == s->cur_job ? '+' : 0, &b);
+		}
+		j->changed = 0;
+	}
+	struct job *j = s->jobs;
+	while (j) {
+		struct job *next = j->next;
+		if (j->state == JOB_DONE)
+			jobs_remove(s, j);
+		j = next;
+	}
+	return bi_print(&b);
+}
+
+static int bi_fg(struct shell *s, int argc, char **argv) {
+	if (argc > 2) {
+		shell_error(s, "fg: too many arguments");
+		return 2;
+	}
+	struct job *j = bi_job(s, "fg", argc == 2 ? argv[1] : NULL);
+	if (!j)
+		return 1;
+	return jobs_continue(s, j, 1);
+}
+
+static int bi_bg(struct shell *s, int argc, char **argv) {
+	int st = 0;
+	for (int i = 1; i < argc || i == 1; i++) {
+		struct job *j = bi_job(s, "bg", i < argc ? argv[i] : NULL);
+		if (!j || jobs_continue(s, j, 0))
+			st = 1;
+		if (argc == 1)
+			break;
 	}
 	return st;
 }
@@ -757,15 +875,16 @@ static int bi_count(struct shell *s, int argc, char **argv) {
 }
 
 static const struct builtin builtins[] = {
-    {".", bi_source},        {":", bi_true},          {"alias", bi_alias},
-    {"break", bi_loop},      {"builtin", bi_builtin}, {"cd", bi_cd},
-    {"command", bi_command}, {"continue", bi_loop},   {"count", bi_count},
-    {"echo", bi_echo},       {"eval", bi_eval},       {"exec", bi_exec},
-    {"exit", bi_exit},       {"export", bi_export},   {"false", bi_false},
-    {"kill", bi_kill},       {"pwd", bi_pwd},         {"read", bi_read},
-    {"return", bi_return},   {"shift", bi_shift},     {"source", bi_source},
-    {"string", bi_string},   {"true", bi_true},       {"type", bi_type},
-    {"umask", bi_umask},     {"unset", bi_unset},     {"wait", bi_wait},
+    {".", bi_source},      {":", bi_true},          {"alias", bi_alias},
+    {"bg", bi_bg},         {"break", bi_loop},      {"builtin", bi_builtin},
+    {"cd", bi_cd},         {"command", bi_command}, {"continue", bi_loop},
+    {"count", bi_count},   {"echo", bi_echo},       {"eval", bi_eval},
+    {"exec", bi_exec},     {"exit", bi_exit},       {"export", bi_export},
+    {"false", bi_false},   {"fg", bi_fg},           {"jobs", bi_jobs},
+    {"kill", bi_kill},     {"pwd", bi_pwd},         {"read", bi_read},
+    {"return", bi_return}, {"shift", bi_shift},     {"source", bi_source},
+    {"string", bi_string}, {"true", bi_true},       {"type", bi_type},
+    {"umask", bi_umask},   {"unset", bi_unset},     {"wait", bi_wait},
 };
 
 static int bi_cmp(const void *key, const void *elem) {

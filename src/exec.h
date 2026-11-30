@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <stddef.h>
 #include <sys/types.h>
+#include <termios.h>
 
 #include "arena.h"
 #include "ast.h"
@@ -30,6 +31,8 @@ struct abbr {
 	char *name, *value;
 	struct abbr *next;
 };
+
+struct job;
 
 struct kept {
 	struct arena arena;
@@ -63,6 +66,13 @@ struct shell {
 	size_t nbg, capbg;
 	int line, col;
 	int fail_line, fail_col;
+	int jobctl;
+	int tty;
+	pid_t pgid;
+	struct termios tmodes;
+	struct job *jobs;
+	int cur_job, prev_job;
+	int exit_warn, exit_armed;
 };
 
 extern volatile sig_atomic_t shell_interrupted;

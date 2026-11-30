@@ -45,8 +45,16 @@ check-unit: $(UNIT_TESTS)
 	@rc=0; for t in $(UNIT_TESTS); do echo "# $$t"; $$t || rc=1; done; \
 		exit $$rc
 
-check: check-unit $(TARGET)
+PTY_TESTS = $(patsubst tests/pty/%.c,$(TEST_BUILD)/pty/%,$(wildcard tests/pty/*.c))
+
+$(TEST_BUILD)/pty/%: tests/pty/%.c tests/unit/test.h
+	@mkdir -p $(dir $@)
+	$(CC) $(TUNDRA_STD) $(CFLAGS) -Itests/unit $(TUNDRA_DEFS) -o $@ $<
+
+check: check-unit $(TARGET) $(PTY_TESTS)
 	@sh tests/sys/run.sh
+	@rc=0; for t in $(PTY_TESTS); do echo "# $$t"; $$t || rc=1; done; \
+		exit $$rc
 
 .PHONY: all install uninstall clean check check-unit
 

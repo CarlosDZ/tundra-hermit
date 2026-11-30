@@ -57,6 +57,35 @@ static void error(const char *src, int line, int col, int incomplete,
 	error_n(src, strlen(src), line, col, incomplete, msg);
 }
 
+static void text_of(const char *src, const char *want) {
+	struct node *n = parse_program(&ar, src, strlen(src), &perr);
+	char got[512] = "";
+	struct node *c = n && n->kind == NODE_SEQ ? n->a : n;
+	for (; c; c = n->kind == NODE_SEQ ? c->next : NULL) {
+		struct node *t = c->kind == NODE_BG ? c->a : c;
+		strcat(got, "[");
+		strcat(got, t->text ? t->text : "-");
+		strcat(got, "]");
+	}
+	if (strcmp(got, want) == 0) {
+		test_pass++;
+		printf("ok - text %s\n", want);
+	} else {
+		test_fail++;
+		printf("not ok - text\n#   got:  %s\n#   want: %s\n", got, want);
+	}
+}
+
+static void texts(void) {
+	text_of("sleep 3; echo after", "[sleep 3][echo after]");
+	text_of("a | b  |c &", "[a | b  |c]");
+	text_of("if a { b }\n\nc", "[if a { b }][c]");
+	text_of("cat <<EOF\nx\nEOF\necho y", "[cat <<EOF][echo y]");
+	text_of("! grep -q x f", "[! grep -q x f]");
+	text_of("x = 1 # note", "[x = 1]");
+	text_of("a &&\n b", "[-]");
+}
+
 static void lists(void) {
 	same("ls -l", "(cmd ls -l)");
 	same("a | b | c", "(pipe (cmd a) (cmd b) (cmd c))");
@@ -281,6 +310,7 @@ int main(void) {
 	assigns();
 	errors();
 	deep();
+	texts();
 	arena_free(&ar);
 	return test_summary();
 }

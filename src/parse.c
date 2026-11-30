@@ -29,6 +29,7 @@ enum tok {
 struct token {
 	enum tok kind;
 	int line, col;
+	size_t off, end;
 	struct word *word;
 	struct redir *redir;
 };
@@ -52,6 +53,7 @@ struct ps {
 	int line, col;
 	struct token buf[TOKBUF];
 	int nbuf;
+	size_t last_end;
 	struct pend *pend, **pend_tail;
 };
 
@@ -275,6 +277,7 @@ static struct token *peek(struct ps *p) {
 	if (p->nbuf == 0) {
 		struct token t;
 		lex_token(p, &t);
+		t.end = p->pos;
 		if (failed(p)) {
 			p->nbuf = 0;
 			t.kind = T_EOF;
@@ -287,6 +290,7 @@ static struct token *peek(struct ps *p) {
 static struct token next(struct ps *p) {
 	struct token t = *peek(p);
 	p->nbuf--;
+	p->last_end = t.end;
 	return t;
 }
 
@@ -987,6 +991,7 @@ static void lex_token(struct ps *p, struct token *t) {
 	}
 	t->line = p->line;
 	t->col = p->col;
+	t->off = p->pos;
 	if (failed(p)) {
 		t->kind = T_EOF;
 		return;
@@ -1394,6 +1399,7 @@ static struct node *parse_if_rest(struct ps *p, struct token t,
 	n->b = body;
 	struct token nl = {0};
 	int skipped = 0;
+	size_t end = p->last_end;
 	while (peek(p)->kind == T_NEWLINE) {
 		nl = next(p);
 		skipped = 1;
@@ -1405,6 +1411,7 @@ static struct node *parse_if_rest(struct ps *p, struct token t,
 			return NULL;
 	} else if (skipped) {
 		pushback(p, nl);
+		p->last_end = end;
 	}
 	return n;
 }
@@ -1677,6 +1684,7 @@ static struct node *parse_command(struct ps *p) {
 static struct node *parse_pipeline(struct ps *p) {
 	struct token *t = peek(p);
 	int line = t->line, col = t->col;
+	size_t start = t->off;
 	int neg = 0;
 	if (tok_word(t, "!")) {
 		next(p);
@@ -1706,6 +1714,9 @@ static struct node *parse_pipeline(struct ps *p) {
 		x->a = n;
 		n = x;
 	}
+	if (p->last_end > start)
+		n->text =
+		    arena_strndup(p->cx->arena, p->src + start, p->last_end - start);
 	return n;
 }
 

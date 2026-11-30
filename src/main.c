@@ -8,6 +8,7 @@
 
 #include "cli.h"
 #include "exec.h"
+#include "jobs.h"
 #include "parse.h"
 #include "strops.h"
 
@@ -51,21 +52,37 @@ static int repl(struct shell *s) {
 	char *line = NULL;
 	size_t cap = 0;
 	for (;;) {
-		shell_reap(s);
+		if (s->jobctl) {
+			jobs_poll(s);
+			jobs_notify(s);
+		} else {
+			shell_reap(s);
+		}
 		fputs(acc.n ? "  " : "> ", stderr);
 		shell_interrupted = 0;
 		ssize_t n = getline(&line, &cap, stdin);
 		if (n < 0) {
-			if (!shell_interrupted)
-				break;
 			clearerr(stdin);
-			acc.n = 0;
+			if (shell_interrupted) {
+				acc.n = 0;
+				fputc('\n', stderr);
+				continue;
+			}
 			fputc('\n', stderr);
-			continue;
+			if (s->jobctl && s->jobs && !s->exit_warn) {
+				jobs_warn(s);
+				s->exit_warn = 1;
+				continue;
+			}
+			if (s->jobctl)
+				jobs_hangup(s);
+			break;
 		}
 		ob_addn(&acc, line, (size_t)n);
 		if (incomplete(acc.s, acc.n))
 			continue;
+		s->exit_armed = s->exit_warn;
+		s->exit_warn = 0;
 		shell_run(s, acc.s, acc.n);
 		acc.n = 0;
 		if (shell_done(s))
@@ -102,7 +119,8 @@ int main(int argc, char **argv) {
 	if (mode == CLI_STRING) {
 		st = shell_run(&s, c.text, strlen(c.text));
 	} else if (mode == CLI_TERMINAL) {
-		shell_signals(&s);
+		if (jobs_init(&s) < 0)
+			shell_signals(&s);
 		st = repl(&s);
 	} else {
 		struct obuf b = {0};

@@ -3,6 +3,7 @@
 #include "builtins.c"
 #include "exec.c"
 #include "expand.c"
+#include "jobs.c"
 #include "parse.c"
 #include "strops.c"
 #include "test.h"

@@ -111,6 +111,7 @@ struct node {
 	struct node *a, *b, *c;
 	char *name;
 	char *init, *cond, *step;
+	char *text;
 	int flag;
 };
 
