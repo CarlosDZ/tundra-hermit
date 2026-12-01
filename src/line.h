@@ -26,6 +26,7 @@ struct line {
 	struct sources src;
 	struct shell *sh;
 	int ran;
+	int layers;
 };
 
 void line_init(struct line *l, const char *home);

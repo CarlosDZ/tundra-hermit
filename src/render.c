@@ -87,6 +87,188 @@ static void putf(struct obuf *o, const char *fmt, int v) {
 	ob_adds(o, buf);
 }
 
+#define BOX_EDGE "\x1b[0;90m"
+#define BOX_IN "\x1b[0;40m"
+#define BOX_ON "\x1b[0;30;44m"
+#define BOX_DESC "\x1b[37m"
+
+static void pad(struct obuf *o, int n) {
+	for (; n > 0; n--)
+		ob_add(o, ' ');
+}
+
+static int part_width(const char *s, size_t n) {
+	int w = 0;
+	for (size_t i = 0; i < n;) {
+		uint32_t cp;
+		size_t len = utf8_decode(s + i, n - i, &cp);
+		if (len == 0)
+			break;
+		w += cp == '\n' ? 1 : cp >= 0x20 && cp != 0x7f ? width_of(cp) : 0;
+		i += len;
+	}
+	return w;
+}
+
+static int put_part(struct obuf *o, const char *s, size_t n, int room) {
+	int cut = part_width(s, n) > room, used = 0;
+	if (cut)
+		room--;
+	for (size_t i = 0; i < n && room >= 0;) {
+		uint32_t cp;
+		size_t len = utf8_decode(s + i, n - i, &cp);
+		if (len == 0)
+			break;
+		const char *show = s + i;
+		size_t sn = len;
+		int w = cp >= 0x20 && cp != 0x7f ? width_of(cp) : 0;
+		if (cp == '\n') {
+			show = "\xe2\x86\xb5";
+			sn = 3;
+			w = 1;
+		}
+		if (used + w > room)
+			break;
+		if (w) {
+			ob_addn(o, show, sn);
+			used += w;
+		}
+		i += len;
+	}
+	if (cut && room >= 0) {
+		ob_adds(o, "\xe2\x80\xa6");
+		used++;
+	}
+	return used;
+}
+
+static void box_row(struct obuf *out, struct pos *p, int x) {
+	ob_adds(out, "\r\n");
+	p->row++;
+	p->col = 0;
+	if (x > 0)
+		putf(out, "\x1b[%dC", x);
+}
+
+static void box_edge(struct obuf *out, int w, int top, const char *count) {
+	const char *line = top ? "\xe2\x96\x81" : "\xe2\x96\x94";
+	int n = (int)strlen(count), dashes = w - 2;
+	ob_adds(out, BOX_EDGE " ");
+	if (n && dashes >= n + 2)
+		dashes -= n + 1;
+	else
+		n = 0;
+	for (int i = 0; i < dashes; i++)
+		ob_adds(out, line);
+	if (n) {
+		ob_adds(out, count);
+		ob_adds(out, line);
+	}
+	ob_adds(out, " \x1b[0m");
+}
+
+static void put_num(struct obuf *o, int hundredths) {
+	char buf[32];
+	int a = hundredths < 0 ? -hundredths : hundredths;
+	snprintf(buf, sizeof buf, "%s%d.%02d", hundredths < 0 ? "-" : "", a / 100,
+	         a % 100);
+	ob_adds(o, buf);
+}
+
+static void box_layers(struct obuf *out, int w, size_t n, size_t sel,
+                       const char *count) {
+	ob_adds(out, "\x1b_frost layer 1 below; rect 0 0.50 ");
+	put_num(out, w * 100);
+	ob_add(out, ' ');
+	put_num(out, (int)(n + 1) * 100);
+	ob_adds(out, " radius 0.60 fill surface line border 1; rect 0.50 ");
+	put_num(out, (int)(sel + 1) * 100);
+	ob_add(out, ' ');
+	put_num(out, (w - 1) * 100);
+	ob_adds(out, " 1.00 radius 0.35 fill color4\x1b\\");
+	if (!*count)
+		return;
+	ob_adds(out, "\x1b_frost layer 2 above; text ");
+	put_num(out, w * 100 - 75);
+	ob_add(out, ' ');
+	put_num(out, (int)(n + 1) * 100 + 50);
+	ob_add(out, ' ');
+	ob_adds(out, count);
+	ob_adds(out, " size 0.50 color dim align right valign top\x1b\\");
+}
+
+static void menu_box(struct obuf *out, const struct render_in *in,
+                     struct pos *p, int anchor) {
+	int tw = 0, dw = 0;
+	for (size_t m = 0; m < in->nmenu; m++) {
+		const char *t = in->menu[m], *tab = strchr(t, '\t');
+		int a = part_width(t, tab ? (size_t)(tab - t) : strlen(t));
+		int b = tab ? part_width(tab + 1, strlen(tab + 1)) : 0;
+		tw = a > tw ? a : tw;
+		dw = b > dw ? b : dw;
+	}
+	int avail = p->width - 1, border = avail >= 8, frame = border ? 4 : 0;
+	int lay = border && in->layers;
+	int inner = tw + (dw ? 2 + dw : 0);
+	if (inner > avail - frame)
+		inner = avail - frame;
+	if (inner < 1)
+		inner = 1;
+	int w = inner + frame, x = anchor - (border ? 2 : 0);
+	if (x + w > avail)
+		x = avail - w;
+	if (x < 0)
+		x = 0;
+	char count[48] = "";
+	if (in->menu_total > in->nmenu)
+		snprintf(count, sizeof count, lay ? "%zu/%zu" : " %zu/%zu ",
+		         in->menu_first + in->menu_sel + 1, in->menu_total);
+	if (lay) {
+		box_row(out, p, x);
+		box_layers(out, w, in->nmenu, in->menu_sel, count);
+	} else if (border) {
+		box_row(out, p, x);
+		box_edge(out, w, 1, "");
+	}
+	for (size_t m = 0; m < in->nmenu; m++) {
+		const char *t = in->menu[m], *tab = strchr(t, '\t');
+		size_t tn = tab ? (size_t)(tab - t) : strlen(t);
+		int on = m == in->menu_sel, used;
+		box_row(out, p, x);
+		if (lay)
+			ob_adds(out, on ? "\x1b[0;30m " : "\x1b[0m ");
+		else if (border)
+			ob_adds(out, BOX_EDGE "\xe2\x96\x95");
+		if (!lay)
+			ob_adds(out, on ? BOX_ON : BOX_IN);
+		if (border)
+			ob_add(out, ' ');
+		used = put_part(out, t, tn, tab && tw < inner ? tw : inner);
+		if (tab && tw + 2 < inner) {
+			pad(out, tw + 2 - used);
+			if (!on)
+				ob_adds(out, BOX_DESC);
+			used = tw + 2 +
+			       put_part(out, tab + 1, strlen(tab + 1), inner - tw - 2);
+		}
+		pad(out, inner - used);
+		if (lay)
+			ob_adds(out, "  ");
+		else if (border) {
+			ob_add(out, ' ');
+			ob_adds(out, BOX_EDGE "\xe2\x96\x8f");
+		}
+		ob_adds(out, "\x1b[0m");
+	}
+	if (lay)
+		box_row(out, p, x);
+	else if (border) {
+		box_row(out, p, x);
+		box_edge(out, w, 0, count);
+	}
+	p->col = x + w;
+}
+
 void render(struct obuf *out, const struct render_in *in, int prev_row,
             struct render_out *ro) {
 	struct pos p = {0, 0, in->width < 2 ? 2 : in->width};
@@ -97,7 +279,7 @@ void render(struct obuf *out, const struct render_in *in, int prev_row,
 	ob_adds(out, "\x1b[J");
 	ob_adds(out, in->prompt);
 	walk(&p, in->prompt);
-	int style = -1, sel = -1, cr = 0, cc = 0;
+	int style = -1, sel = -1, cr = 0, cc = 0, anchor = -1;
 	for (size_t i = 0;;) {
 		uint32_t cp = 0;
 		size_t len = 0;
@@ -121,6 +303,8 @@ void render(struct obuf *out, const struct render_in *in, int prev_row,
 				cc = p.col;
 			}
 		}
+		if (i == in->menu_at && anchor < 0)
+			anchor = p.col < p.width ? p.col : 0;
 		if (i >= in->len)
 			break;
 		if (cp == '\n') {
@@ -189,44 +373,8 @@ void render(struct obuf *out, const struct render_in *in, int prev_row,
 		p.row++;
 		p.col = 0;
 	}
-	for (size_t m = 0; m < in->nmenu; m++) {
-		ob_adds(out, "\r\n");
-		p.row++;
-		p.col = 0;
-		ob_adds(out, m == in->menu_sel ? "\x1b[0;7m" : "\x1b[0m");
-		const char *t = in->menu[m];
-		size_t tn = strlen(t);
-		int used = 0;
-		for (size_t i = 0; i < tn;) {
-			uint32_t cp;
-			size_t len = utf8_decode(t + i, tn - i, &cp);
-			if (len == 0)
-				break;
-			const char *show = t + i;
-			size_t sn = len;
-			int w = cp >= 0x20 && cp != 0x7f ? width_of(cp) : 0;
-			if (cp == '\n') {
-				show = "\xe2\x86\xb5";
-				sn = 3;
-				w = 1;
-			} else if (cp == '\t') {
-				if (used + 2 > p.width - 1)
-					break;
-				ob_adds(out, m == in->menu_sel ? "  " : "  \x1b[0;90m");
-				used += 2;
-				i += len;
-				continue;
-			}
-			if (used + w > p.width - 1)
-				break;
-			if (w || cp >= 0x20)
-				ob_addn(out, show, sn);
-			used += w;
-			i += len;
-		}
-		p.col = used;
-		ob_adds(out, "\x1b[0m");
-	}
+	if (in->nmenu)
+		menu_box(out, in, &p, anchor < 0 ? 0 : anchor);
 	ro->end_row = p.row;
 	ro->end_col = p.col;
 	if (p.row > cr)

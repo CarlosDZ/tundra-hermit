@@ -89,9 +89,11 @@ static int glob_cb(void *ctx, const char *word) {
 }
 
 void line_init(struct line *l, const char *home) {
+	const char *term = getenv("TERM");
 	memset(l, 0, sizeof *l);
 	edit_init(&l->ed);
 	history_init(&l->file, home);
+	l->layers = term && !strcmp(term, "frost");
 }
 
 void line_free(struct line *l) {
@@ -158,6 +160,18 @@ static struct edit_env env_of(struct line *l, struct shell *s) {
 	return env;
 }
 
+static size_t shared_dir(const struct edit *e) {
+	const char *w = e->buf.s ? e->buf.s + e->wstart : "";
+	size_t dir = 0;
+	for (size_t i = e->wstart; i < e->cur; i++)
+		if (e->buf.s[i] == '/')
+			dir = i - e->wstart + 1;
+	for (size_t i = 0; dir && i < e->cands.n; i++)
+		if (strncmp(e->cands.v[i].text, w, dir) || !e->cands.v[i].text[dir])
+			dir = 0;
+	return dir;
+}
+
 static void draw(struct line *l, struct shell *s, const char *prompt,
                  int final) {
 	struct edit *e = &l->ed;
@@ -168,19 +182,22 @@ static void draw(struct line *l, struct shell *s, const char *prompt,
 	memset(&in, 0, sizeof in);
 	in.cont = "  ";
 	in.width = l->width;
+	in.layers = l->layers;
 	unsigned char *st = NULL;
 	if (e->searching && !final) {
 		in.prompt = "search: ";
 		in.text = e->query.s ? e->query.s : "";
 		in.len = e->query.n;
 		in.cur = in.len;
-		size_t room = l->rows > 4 ? (size_t)l->rows - 3 : 1;
+		size_t room = l->rows > 6 ? (size_t)l->rows - 5 : 1;
 		if (room > 10)
 			room = 10;
 		size_t first = e->sel >= room ? e->sel - room + 1 : 0;
 		in.menu = e->matches + first;
 		in.nmenu = e->nmatch - first < room ? e->nmatch - first : room;
 		in.menu_sel = e->sel - first;
+		in.menu_first = first;
+		in.menu_total = e->nmatch;
 	} else {
 		size_t n = e->buf.n;
 		st = xmalloc(n + 1);
@@ -196,17 +213,18 @@ static void draw(struct line *l, struct shell *s, const char *prompt,
 			in.hint = edit_hint(e, &env);
 		}
 		if (!final && e->menu && e->cands.n) {
-			size_t room = l->rows > 4 ? (size_t)l->rows - 3 : 1;
+			size_t room = l->rows > 6 ? (size_t)l->rows - 5 : 1;
 			if (room > 10)
 				room = 10;
 			size_t first = e->msel >= room ? e->msel - room + 1 : 0;
 			size_t count =
 			    e->cands.n - first < room ? e->cands.n - first : room;
+			size_t dir = shared_dir(e);
 			rows = xmalloc((count + 1) * sizeof *rows);
 			for (size_t i = 0; i < count; i++) {
 				struct cand *c = &e->cands.v[first + i];
 				struct obuf r = {0};
-				ob_adds(&r, c->text);
+				ob_adds(&r, c->text + dir);
 				if (c->desc) {
 					ob_add(&r, '\t');
 					ob_adds(&r, c->desc);
@@ -217,6 +235,9 @@ static void draw(struct line *l, struct shell *s, const char *prompt,
 			in.menu = (const char *const *)rows;
 			in.nmenu = count;
 			in.menu_sel = e->msel - first;
+			in.menu_at = e->wstart + dir;
+			in.menu_first = first;
+			in.menu_total = e->cands.n;
 		}
 	}
 	struct obuf o = {0};

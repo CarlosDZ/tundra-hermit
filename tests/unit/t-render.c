@@ -189,9 +189,102 @@ static void t_torture(void) {
 	CHECK(!bad, "2000 random lines highlight and render");
 }
 
+static char raw[2048];
+
+static int layered;
+
+static const char *boxed(int width, size_t at, size_t total, size_t sel,
+                         int *end_row) {
+	static char out[2048];
+	static const char *const menu[] = {"checkout\tSwitch", "cherry"};
+	struct obuf o = {0};
+	struct render_in in = {.prompt = "> ",
+	                       .cont = "  ",
+	                       .text = "git ch",
+	                       .len = 6,
+	                       .cur = 6,
+	                       .width = width,
+	                       .menu = menu,
+	                       .nmenu = 2,
+	                       .menu_sel = sel,
+	                       .menu_at = at,
+	                       .menu_total = total,
+	                       .layers = layered};
+	struct render_out ro;
+	render(&o, &in, 0, &ro);
+	*end_row = ro.end_row;
+	snprintf(raw, sizeof raw, "%.*s", (int)o.n, o.s);
+	size_t k = 0;
+	const char *from = strstr(o.s, "\r\n");
+	for (size_t i = from ? (size_t)(from - o.s) : o.n; i < o.n;) {
+		if (o.s[i] == 0x1b && i + 1 < o.n && o.s[i + 1] == '[') {
+			size_t j = i + 2;
+			while (j < o.n && !(o.s[j] >= 0x40 && o.s[j] <= 0x7e))
+				j++;
+			if (j < o.n && o.s[j] == 'm') {
+				i = j + 1;
+				continue;
+			}
+		}
+		if (k + 1 < sizeof out)
+			out[k++] = o.s[i];
+		i++;
+	}
+	out[k] = 0;
+	ob_free(&o);
+	return out;
+}
+
+#define LOW "\xe2\x96\x81"
+#define HIGH "\xe2\x96\x94"
+#define LEFT "\xe2\x96\x95"
+#define RIGHT "\xe2\x96\x8f"
+#define LOW6 LOW LOW LOW LOW LOW LOW
+#define HIGH6 HIGH HIGH HIGH HIGH HIGH HIGH
+
+static void t_box(void) {
+	int end;
+	const char *got = boxed(40, 4, 0, 0, &end);
+	CHECK(!strcmp(got, "\r\n\x1b[4C " LOW6 LOW6 LOW6 " \r\n\x1b[4C" LEFT
+	                   " checkout  Switch " RIGHT "\r\n\x1b[4C" LEFT
+	                   " cherry           " RIGHT
+	                   "\r\n\x1b[4C " HIGH6 HIGH6 HIGH6 " \x1b[4A\r\x1b[8C") &&
+	          end == 4,
+	      "the menu is a box whose names start under the word");
+	got = boxed(40, 4, 5, 1, &end);
+	CHECK(strstr(got, " " HIGH6 HIGH6 " 2/5 " HIGH " ") != NULL,
+	      "with more than it shows, the box says where the choice is");
+	got = boxed(40, 4, 0, 0, &end);
+	CHECK(strstr(raw, "\x1b[0;30;44m checkout  Switch ") &&
+	          strstr(raw, "\x1b[0;40m cherry ") &&
+	          strstr(raw, "\x1b[0;90m" LEFT "\x1b[0;40m"),
+	      "the line hugs the background of the theme, the choice is blue");
+	got = boxed(40, 4, 0, 1, &end);
+	CHECK(strstr(raw, "checkout  \x1b[37mSwitch"),
+	      "and the descriptions the dim gray");
+	got = boxed(20, 4, 0, 0, &end);
+	CHECK(strstr(got, "\r\n" LEFT " checkout  Swit\xe2\x80\xa6 " RIGHT) !=
+	              NULL &&
+	          !strstr(got, "\x1b[4C"),
+	      "a box too wide moves left and cuts the descriptions");
+	layered = 1;
+	got = boxed(40, 4, 5, 1, &end);
+	CHECK(strstr(raw, "\x1b[4C\x1b_frost layer 1 below; rect 0 0.50 20.00 "
+	                  "3.00 radius 0.60 fill surface line border 1; rect "
+	                  "0.50 2.00 19.00 1.00 radius 0.35 fill color4\x1b\\") &&
+	          strstr(raw, "\x1b_frost layer 2 above; text 19.25 3.50 2/5 size "
+	                      "0.50 color dim align right valign top\x1b\\") &&
+	          !strstr(raw, LEFT) && end == 4,
+	      "in frost the box is a layer, round, with a small count under it");
+	CHECK(strstr(raw, "\x1b[0;30m  cherry ") != NULL,
+	      "and the choice in dark letters over the blue of the layer");
+	layered = 0;
+}
+
 int main(void) {
 	t_torture();
 	t_highlight();
 	t_render();
+	t_box();
 	return test_summary();
 }

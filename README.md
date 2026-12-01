@@ -26,7 +26,7 @@ language.
 | Enter | Runs the command, or opens a new line while it is not complete | Runs the command |
 | Alt + Enter | A new line | |
 | Esc | To normal mode | Cancels a command half typed, like `d` |
-| Tab | Completes, and shows the menu when there is more than one choice | |
+| Tab | Completes, and shows the choices in a box under the word when there is more than one | |
 | Ctrl + Space | Shows the menu | |
 | Ctrl + J, Ctrl + K | Move in the menu or the search | |
 | Ctrl + R | Searches the shared history | `/` searches it |

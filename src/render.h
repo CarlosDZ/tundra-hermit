@@ -18,6 +18,10 @@ struct render_in {
 	const char *const *menu;
 	size_t nmenu;
 	size_t menu_sel;
+	size_t menu_at;
+	size_t menu_first;
+	size_t menu_total;
+	int layers;
 };
 
 struct render_out {
