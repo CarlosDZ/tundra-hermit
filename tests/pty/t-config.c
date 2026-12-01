@@ -40,7 +40,7 @@ int main(void) {
 	char cmd[512];
 	snprintf(cmd, sizeof cmd, "cd '%s/repo'\r", pty_home());
 	send(&t, cmd);
-	CHECK(expect(&t, "~/repo main > ", 5000) != NULL,
+	CHECK(expect(&t, "~/repo (main) >> ", 5000) != NULL,
 	      "the prompt shows the branch in a repo");
 	pause_ms(100);
 	send(&t, "gco ");

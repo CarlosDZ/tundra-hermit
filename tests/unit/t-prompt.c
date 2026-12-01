@@ -24,7 +24,8 @@ static int fake_fn(void *ctx, const char *name, struct obuf *out) {
 
 static const char *expand(const char *tmpl, const char *git, int status) {
 	static char out[512];
-	struct prompt_in in = {"~/src", git, status, fake_fn, NULL};
+	struct prompt_in in = {"~/src", git,   status,  fake_fn,
+	                       NULL,    "ana", "tundra"};
 	struct obuf b = {0};
 	prompt_expand(tmpl, &in, &b);
 	snprintf(out, sizeof out, "%s", b.s ? b.s : "");
@@ -34,11 +35,16 @@ static const char *expand(const char *tmpl, const char *git, int status) {
 
 static void t_expand(void) {
 	CHECK(!strcmp(expand(PROMPT_DEFAULT, "main", 0),
-	              "\x1b[34m~/src\x1b[0m \x1b[36mmain\x1b[0m > "),
-	      "the default prompt shows the folder and the branch");
-	CHECK(!strcmp(expand(PROMPT_DEFAULT, NULL, 0), "\x1b[34m~/src\x1b[0m > "),
-	      "outside a repo the empty hole takes its space with it");
+	              "[\x1b[32mana\x1b[0m@\x1b[32mtundra\x1b[0m] "
+	              "\x1b[34m~/src\x1b[0m (\x1b[36mmain\x1b[0m) >> "),
+	      "the default prompt shows user, system, folder and branch");
 	CHECK(!strcmp(expand(PROMPT_DEFAULT, NULL, 2),
+	              "[\x1b[32mana\x1b[0m@\x1b[32mtundra\x1b[0m] "
+	              "\x1b[34m~/src\x1b[0m >> "),
+	      "outside a repo the branch goes with its brackets and its space");
+	CHECK(!strcmp(expand("[{git}] ({git}) ({git}] x", NULL, 0), "(] x"),
+	      "only an empty hole between a matching pair takes it");
+	CHECK(!strcmp(expand("{dir} {status}> ", NULL, 2),
 	              "\x1b[34m~/src\x1b[0m \x1b[31m2\x1b[0m> "),
 	      "a failed status shows its number");
 	CHECK(!strcmp(expand("[{fn clock}] ", NULL, 0), "[12:00] "),

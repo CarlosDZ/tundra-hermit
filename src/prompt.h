@@ -3,7 +3,7 @@
 
 #include "strops.h"
 
-#define PROMPT_DEFAULT "{dir} {git} {status}> "
+#define PROMPT_DEFAULT "[{user}@{host}] {dir} ({git}) >> "
 
 struct prompt_in {
 	const char *dir;
@@ -11,6 +11,8 @@ struct prompt_in {
 	int status;
 	int (*fn)(void *ctx, const char *name, struct obuf *out);
 	void *ctx;
+	const char *user;
+	const char *host;
 };
 
 void prompt_expand(const char *tmpl, const struct prompt_in *in,

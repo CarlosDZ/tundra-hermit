@@ -1,9 +1,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <locale.h>
+#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 #include "cli.h"
@@ -72,13 +74,31 @@ static const char *first(struct shell *s, const char *name) {
 	return x && x->val.n ? x->val.v[0] : NULL;
 }
 
+static const char *user_name(void) {
+	static char name[64];
+	if (!name[0]) {
+		struct passwd *pw = getpwuid(geteuid());
+		if (pw && pw->pw_name[0])
+			snprintf(name, sizeof name, "%s", pw->pw_name);
+		else
+			snprintf(name, sizeof name, "%u", (unsigned)geteuid());
+	}
+	return name;
+}
+
 static void make_prompt(struct shell *s, struct obuf *out) {
 	struct obuf dir = {0}, git = {0};
+	struct utsname u;
 	const char *pwd = first(s, "PWD");
 	prompt_dir(pwd, first(s, "HOME"), &dir);
 	int branch = git_branch(pwd, &git) == 0;
-	struct prompt_in in = {dir.s, branch ? git.s : NULL, s->status, prompt_fn,
-	                       s};
+	struct prompt_in in = {dir.s,
+	                       branch ? git.s : NULL,
+	                       s->status,
+	                       prompt_fn,
+	                       s,
+	                       user_name(),
+	                       uname(&u) == 0 ? u.nodename : NULL};
 	out->n = 0;
 	prompt_expand(s->prompt ? s->prompt : PROMPT_DEFAULT, &in, out);
 	ob_add(out, '\0');

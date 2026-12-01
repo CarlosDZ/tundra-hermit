@@ -75,7 +75,7 @@ On a terminal, hermit reads `/etc/tundra/hermit` and then
 read neither. There is no startup script.
 
 ```
-prompt = "{dir} {git} {status}> "
+prompt = "[{user}@{host}] {dir} ({git}) >> "
 
 abbr {
 	gco = git checkout
@@ -92,11 +92,12 @@ env {
 | `abbr` | Abbreviations: the word, typed as a command and followed by Space or Enter, becomes its value on the line |
 | `env` | Variables exported to every program |
 
-The prompt fills `{dir}` (the folder, with `~` for home), `{git}` (the branch
-inside a git repository), `{status}` (the status of the last command when it
-failed) and `{fn name}` (the first line printed by the function `name`). An
-empty hole takes the space after it. Without `prompt`, it is
-`"{dir} {git} {status}> "`. The prompt and the output of each command are
+The prompt fills `{user}`, `{host}` (the name of the system), `{dir}` (the
+folder, with `~` for home), `{git}` (the branch inside a git repository),
+`{status}` (the status of the last command when it failed) and `{fn name}` (the
+first line printed by the function `name`). An empty hole takes the space after
+it, and the brackets around it, `()` or `[]`, as well. Without `prompt`, it is
+`"[{user}@{host}] {dir} ({git}) >> "`. The prompt and the output of each command are
 marked with OSC 133.
 
 An `alias name='value'` makes an abbreviation too.

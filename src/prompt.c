@@ -15,7 +15,13 @@
 static int hole(const char *name, size_t n, const struct prompt_in *in,
                 struct obuf *val, const char **color) {
 	*color = "";
-	if (n == 3 && !memcmp(name, "dir", 3)) {
+	if (n == 4 && !memcmp(name, "user", 4)) {
+		ob_adds(val, in->user ? in->user : "");
+		*color = "\x1b[32m";
+	} else if (n == 4 && !memcmp(name, "host", 4)) {
+		ob_adds(val, in->host ? in->host : "");
+		*color = "\x1b[32m";
+	} else if (n == 3 && !memcmp(name, "dir", 3)) {
 		ob_adds(val, in->dir ? in->dir : "");
 		*color = "\x1b[34m";
 	} else if (n == 3 && !memcmp(name, "git", 3)) {
@@ -71,8 +77,16 @@ void prompt_expand(const char *tmpl, const struct prompt_in *in,
 			ob_addn(out, val.s, val.n);
 			if (*color)
 				ob_adds(out, "\x1b[0m");
-		} else if (close[1] == ' ') {
-			close++;
+		} else {
+			char open = p > tmpl ? p[-1] : 0;
+			if (out->n && out->s[out->n - 1] == open &&
+			    ((open == '(' && close[1] == ')') ||
+			     (open == '[' && close[1] == ']'))) {
+				out->n--;
+				close++;
+			}
+			if (close[1] == ' ')
+				close++;
 		}
 		ob_free(&val);
 		p = close + 1;
