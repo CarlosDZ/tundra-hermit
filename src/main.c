@@ -98,7 +98,8 @@ static void make_prompt(struct shell *s, struct obuf *out) {
 	                       prompt_fn,
 	                       s,
 	                       user_name(),
-	                       uname(&u) == 0 ? u.nodename : NULL};
+	                       uname(&u) == 0 ? u.nodename : NULL,
+	                       geteuid() == 0};
 	out->n = 0;
 	prompt_expand(s->prompt ? s->prompt : PROMPT_DEFAULT, &in, out);
 	ob_add(out, '\0');

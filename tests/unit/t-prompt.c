@@ -28,24 +28,40 @@ static const char *expand(const char *tmpl, const char *git, int status) {
 	                       NULL,    "ana", "tundra"};
 	struct obuf b = {0};
 	prompt_expand(tmpl, &in, &b);
-	snprintf(out, sizeof out, "%s", b.s ? b.s : "");
+	size_t n = b.n;
+	if (n >= 8 && !memcmp(b.s, "\x1b[1m", 4) &&
+	    !memcmp(b.s + n - 4, "\x1b[0m", 4))
+		snprintf(out, sizeof out, "%.*s", (int)(n - 8), b.s + 4);
+	else
+		snprintf(out, sizeof out, "not bold");
 	ob_free(&b);
 	return out;
 }
 
 static void t_expand(void) {
 	CHECK(!strcmp(expand(PROMPT_DEFAULT, "main", 0),
-	              "[\x1b[32mana\x1b[0m@\x1b[32mtundra\x1b[0m] "
-	              "\x1b[34m~/src\x1b[0m (\x1b[36mmain\x1b[0m) >> "),
-	      "the default prompt shows user, system, folder and branch");
+	              "[\x1b[32mana\x1b[39m@\x1b[32mtundra\x1b[39m] "
+	              "\x1b[34m~/src\x1b[39m (\x1b[36mmain\x1b[39m) >> "),
+	      "the default prompt shows user, system, folder and branch, in bold");
+	struct prompt_in root = {"/etc", NULL, 0, NULL, NULL, "root", "tundra", 1};
+	struct obuf b = {0};
+	prompt_expand(PROMPT_DEFAULT, &root, &b);
+	CHECK(b.s && !strcmp(b.s,
+	                     "\x1b[1m[\x1b[31mroot\x1b[39m@\x1b[32mtundra\x1b[39m] "
+	                     "\x1b[34m/etc\x1b[39m >> \x1b[0m"),
+	      "root is red");
+	ob_free(&b);
+	CHECK(!strcmp(expand("{dir} {mark >>} ", NULL, 1),
+	              "\x1b[34m~/src\x1b[39m \x1b[31m>>\x1b[39m "),
+	      "after a failure the mark is red");
 	CHECK(!strcmp(expand(PROMPT_DEFAULT, NULL, 2),
-	              "[\x1b[32mana\x1b[0m@\x1b[32mtundra\x1b[0m] "
-	              "\x1b[34m~/src\x1b[0m >> "),
+	              "[\x1b[32mana\x1b[39m@\x1b[32mtundra\x1b[39m] "
+	              "\x1b[34m~/src\x1b[39m \x1b[31m>>\x1b[39m "),
 	      "outside a repo the branch goes with its brackets and its space");
 	CHECK(!strcmp(expand("[{git}] ({git}) ({git}] x", NULL, 0), "(] x"),
 	      "only an empty hole between a matching pair takes it");
 	CHECK(!strcmp(expand("{dir} {status}> ", NULL, 2),
-	              "\x1b[34m~/src\x1b[0m \x1b[31m2\x1b[0m> "),
+	              "\x1b[34m~/src\x1b[39m \x1b[31m2\x1b[39m> "),
 	      "a failed status shows its number");
 	CHECK(!strcmp(expand("[{fn clock}] ", NULL, 0), "[12:00] "),
 	      "{fn name} takes the first line of the function, trimmed");

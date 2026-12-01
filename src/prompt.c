@@ -17,7 +17,7 @@ static int hole(const char *name, size_t n, const struct prompt_in *in,
 	*color = "";
 	if (n == 4 && !memcmp(name, "user", 4)) {
 		ob_adds(val, in->user ? in->user : "");
-		*color = "\x1b[32m";
+		*color = in->root ? "\x1b[31m" : "\x1b[32m";
 	} else if (n == 4 && !memcmp(name, "host", 4)) {
 		ob_adds(val, in->host ? in->host : "");
 		*color = "\x1b[32m";
@@ -34,6 +34,9 @@ static int hole(const char *name, size_t n, const struct prompt_in *in,
 			ob_adds(val, buf);
 		}
 		*color = "\x1b[31m";
+	} else if (n > 5 && !memcmp(name, "mark ", 5)) {
+		ob_addn(val, name + 5, n - 5);
+		*color = in->status ? "\x1b[31m" : "";
 	} else if (n > 3 && !memcmp(name, "fn ", 3)) {
 		char fname[128];
 		size_t k = n - 3;
@@ -62,6 +65,7 @@ static int hole(const char *name, size_t n, const struct prompt_in *in,
 void prompt_expand(const char *tmpl, const struct prompt_in *in,
                    struct obuf *out) {
 	const char *p = tmpl;
+	ob_adds(out, "\x1b[1m");
 	while (*p) {
 		const char *close = *p == '{' ? strchr(p, '}') : NULL;
 		if (!close) {
@@ -76,7 +80,7 @@ void prompt_expand(const char *tmpl, const struct prompt_in *in,
 			ob_adds(out, color);
 			ob_addn(out, val.s, val.n);
 			if (*color)
-				ob_adds(out, "\x1b[0m");
+				ob_adds(out, "\x1b[39m");
 		} else {
 			char open = p > tmpl ? p[-1] : 0;
 			if (out->n && out->s[out->n - 1] == open &&
@@ -91,6 +95,7 @@ void prompt_expand(const char *tmpl, const struct prompt_in *in,
 		ob_free(&val);
 		p = close + 1;
 	}
+	ob_adds(out, "\x1b[0m");
 }
 
 void prompt_dir(const char *pwd, const char *home, struct obuf *out) {
