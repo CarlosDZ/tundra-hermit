@@ -346,7 +346,7 @@ void render(struct obuf *out, const struct render_in *in, int prev_row,
 	}
 	ob_adds(out, "\x1b[0m");
 	if (in->hint && *in->hint) {
-		ob_adds(out, "\x1b[0;90m");
+		ob_adds(out, "\x1b[0;37m");
 		const char *h = in->hint;
 		size_t hn = strcspn(h, "\n");
 		for (size_t i = 0; i < hn;) {

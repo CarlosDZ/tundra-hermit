@@ -242,6 +242,22 @@ static const char *boxed(int width, size_t at, size_t total, size_t sel,
 #define LOW6 LOW LOW LOW LOW LOW LOW
 #define HIGH6 HIGH HIGH HIGH HIGH HIGH HIGH
 
+static void t_hint(void) {
+	struct obuf o = {0};
+	struct render_in in = {.prompt = "> ",
+	                       .cont = "  ",
+	                       .text = "gi",
+	                       .len = 2,
+	                       .cur = 2,
+	                       .width = 40,
+	                       .hint = "t status"};
+	struct render_out ro;
+	render(&o, &in, 0, &ro);
+	CHECK(o.s && strstr(o.s, "\x1b[0;37mt status\x1b[0m"),
+	      "the suggestion is in the dim gray of the theme");
+	ob_free(&o);
+}
+
 static void t_box(void) {
 	int end;
 	const char *got = boxed(40, 4, 0, 0, &end);
@@ -286,5 +302,6 @@ int main(void) {
 	t_highlight();
 	t_render();
 	t_box();
+	t_hint();
 	return test_summary();
 }
