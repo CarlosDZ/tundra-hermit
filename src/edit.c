@@ -988,6 +988,28 @@ static int bang_all(struct edit *e, const struct edit_env *env) {
 	return done;
 }
 
+static int abbr_before_cursor(struct edit *e, const struct edit_env *env) {
+	size_t start;
+	if (!env || !env->abbr || !comp_command_word(tx(e), e->cur, &start))
+		return 0;
+	char *w = xmalloc(e->cur - start + 1);
+	memcpy(w, tx(e) + start, e->cur - start);
+	w[e->cur - start] = '\0';
+	const char *v = env->abbr(env->actx, w);
+	free(w);
+	if (!v)
+		return 0;
+	if (!e->snapped) {
+		snap(e);
+		e->snapped = e->mode == EDIT_INSERT;
+	}
+	size_t n = strlen(v);
+	del(e, start, e->cur);
+	ins(e, start, v, n);
+	e->cur = start + n;
+	return 1;
+}
+
 static void take_hint(struct edit *e, const struct edit_env *env, int word) {
 	const char *h = edit_hint(e, env);
 	if (!h)
@@ -1165,7 +1187,7 @@ static int insert_key(struct edit *e, const struct key *k,
 	switch (c) {
 	case KEY_ENTER:
 		if (!(k->mods & (MOD_ALT | MOD_SHIFT))) {
-			if (bang_all(e, env))
+			if (bang_all(e, env) || abbr_before_cursor(e, env))
 				return EDIT_NONE;
 			if (is_complete(e, env))
 				return EDIT_ACCEPT;
@@ -1231,8 +1253,8 @@ static int insert_key(struct edit *e, const struct key *k,
 		return EDIT_NONE;
 	}
 	if (c >= 0x20 && c < KEY_ENTER && c != 0x7f && !mods) {
-		if (c == ' ')
-			bang_before_cursor(e, env);
+		if (c == ' ' && !bang_before_cursor(e, env))
+			abbr_before_cursor(e, env);
 		char buf[4];
 		insert_text(e, buf, utf8_encode(c, buf));
 		e->want_col = -1;

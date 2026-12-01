@@ -24,6 +24,5 @@ struct sources {
 void sources_init(struct sources *src, struct shell *s);
 void sources_free(struct sources *src);
 void sources_env(struct sources *src, struct comp_env *env);
-int trusted_file(const char *path, struct stat *st);
 
 #endif

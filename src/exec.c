@@ -20,9 +20,11 @@
 #include "jobs.h"
 #include "parse.h"
 #include "strops.h"
+#include "trust.h"
 
 #define NESTING_MAX 1000
 #define CAPTURE_MAX (1 << 20)
+#define FN_FILE_MAX (256 << 10)
 #define DEFAULT_PATH "/usr/local/bin:/usr/bin:/bin"
 
 volatile sig_atomic_t shell_interrupted;
@@ -842,10 +844,83 @@ static int ex_external(struct shell *s, struct node *n, char **argv,
 	return job_foreground(s, j);
 }
 
+void shell_abbr(struct shell *s, const char *name, const char *value) {
+	struct abbr *a = s->abbrs;
+	while (a && strcmp(a->name, name) != 0)
+		a = a->next;
+	if (!a) {
+		a = xmalloc(sizeof *a);
+		a->name = xstrdup(name);
+		a->value = NULL;
+		a->next = s->abbrs;
+		s->abbrs = a;
+	}
+	free(a->value);
+	a->value = xstrdup(value);
+}
+
+const char *shell_abbr_find(struct shell *s, const char *name) {
+	for (struct abbr *a = s->abbrs; a; a = a->next)
+		if (strcmp(a->name, name) == 0)
+			return a->value;
+	return NULL;
+}
+
+int shell_fn_file(struct shell *s, const char *name, struct obuf *path) {
+	if (name[0] == '.' || strchr(name, '/'))
+		return -1;
+	struct var *home = var_find(&s->vars, "HOME");
+	if (!home || !home->val.n || !home->val.v[0][0])
+		return -1;
+	ob_adds(path, home->val.v[0]);
+	ob_adds(path, "/.config/tundra/hermit-fn");
+	if (*name) {
+		ob_add(path, '/');
+		ob_adds(path, name);
+	}
+	struct stat st;
+	return stat(path->s, &st) == 0 ? 0 : -1;
+}
+
+struct func *shell_autoload(struct shell *s, const char *name) {
+	struct obuf path = {0}, text = {0};
+	struct func *f = NULL;
+	if (!*name || shell_fn_file(s, name, &path) < 0) {
+		ob_free(&path);
+		return NULL;
+	}
+	if (trusted_read(path.s, FN_FILE_MAX, &text) < 0) {
+		shell_error(s, "%s: ignored, others can write it or it cannot be read",
+		            path.s);
+	} else {
+		struct scope *cur = s->vars.cur;
+		struct frame *frame = s->frame;
+		const char *script = s->script;
+		int line = s->line, col = s->col;
+		s->vars.cur = s->vars.global;
+		s->frame = &s->top;
+		s->script = path.s;
+		shell_eval(s, text.s ? text.s : "", text.n, NULL);
+		s->script = script;
+		s->frame = frame;
+		s->vars.cur = cur;
+		s->line = line;
+		s->col = col;
+		f = shell_func(s, name);
+		if (!f)
+			shell_error(s, "%s: does not define the function %s", path.s, name);
+	}
+	ob_free(&path);
+	ob_free(&text);
+	return f;
+}
+
 static int ex_dispatch(struct shell *s, struct node *n, char **argv,
                        size_t argc, struct prefix *pf, struct redir *redirs,
                        struct arena *a, int skip_fn) {
 	struct func *f = skip_fn ? NULL : shell_func(s, argv[0]);
+	if (!f && !skip_fn)
+		f = shell_autoload(s, argv[0]);
 	if (f)
 		return ex_call_fn(s, f->def, argv, argc, pf, redirs, a);
 	const struct builtin *b = builtin_find(argv[0]);
@@ -1626,6 +1701,8 @@ void shell_free(struct shell *s) {
 	}
 	if (s->tty >= 0)
 		close(s->tty);
+	free(s->prompt);
+	s->prompt = NULL;
 	free(s->bg);
 	s->bg = NULL;
 	s->nbg = s->capbg = 0;

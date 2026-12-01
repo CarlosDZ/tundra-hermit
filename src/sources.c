@@ -16,6 +16,7 @@
 #include "builtins.h"
 #include "exec.h"
 #include "sources.h"
+#include "trust.h"
 
 #define SPEC_MAX (256 << 10)
 #define MAN_IN_MAX (1 << 20)
@@ -39,26 +40,6 @@ void sources_free(struct sources *src) {
 		ob_free(&src->man_text[i]);
 	}
 	memset(src, 0, sizeof *src);
-}
-
-static int trusted_stat(const struct stat *st) {
-	return (st->st_uid == 0 || st->st_uid == getuid()) &&
-	       !(st->st_mode & (S_IWGRP | S_IWOTH));
-}
-
-int trusted_file(const char *path, struct stat *st) {
-	if (stat(path, st) < 0 || !S_ISREG(st->st_mode) || !trusted_stat(st))
-		return 0;
-	char *dir = xstrdup(path);
-	char *slash = strrchr(dir, '/');
-	struct stat ds;
-	int ok = 1;
-	if (slash) {
-		*slash = '\0';
-		ok = stat(*dir ? dir : "/", &ds) == 0 && trusted_stat(&ds);
-	}
-	free(dir);
-	return ok;
 }
 
 static const char *shell_var(struct shell *s, const char *name) {
@@ -158,6 +139,20 @@ static void add_commands(void *ctx, const char *prefix, struct cands *out) {
 	for (struct func *f = s->funcs; f; f = f->next)
 		if (!strncmp(f->name, prefix, pl))
 			cands_add(out, f->name, strlen(f->name), "function", 0);
+	for (struct abbr *a = s->abbrs; a; a = a->next)
+		if (!strncmp(a->name, prefix, pl))
+			cands_add(out, a->name, strlen(a->name), a->value, 0);
+	struct obuf dir = {0};
+	if (shell_fn_file(s, "", &dir) == 0) {
+		DIR *d = opendir(dir.s);
+		struct dirent *de;
+		while (d && (de = readdir(d)))
+			if (de->d_name[0] != '.' && !strncmp(de->d_name, prefix, pl))
+				cands_add(out, de->d_name, strlen(de->d_name), "function", 0);
+		if (d)
+			closedir(d);
+	}
+	ob_free(&dir);
 	refresh_path(src);
 	for (size_t i = 0; i < src->path_cmds.n; i++)
 		if (!strncmp(src->path_cmds.v[i], prefix, pl))
@@ -223,15 +218,8 @@ static void add_files(void *ctx, const char *dir, const char *prefix, int which,
 }
 
 static int read_spec(const char *path, struct tconf *g) {
-	struct stat st;
-	if (!trusted_file(path, &st) || st.st_size > SPEC_MAX)
-		return -1;
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return -1;
 	struct obuf b = {0};
-	int rc = read_all(fd, SPEC_MAX, &b);
-	close(fd);
+	int rc = trusted_read(path, SPEC_MAX, &b);
 	if (rc == 0)
 		rc = tconf_parse(b.s ? b.s : "", b.n, g);
 	ob_free(&b);

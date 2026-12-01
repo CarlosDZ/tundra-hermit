@@ -7,6 +7,7 @@
 #include "parse.c"
 #include "strops.c"
 #include "test.h"
+#include "trust.c"
 #include "vars.c"
 
 static struct job *mk(int id, const char *text, int nproc) {

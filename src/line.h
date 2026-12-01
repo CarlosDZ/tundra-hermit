@@ -25,6 +25,7 @@ struct line {
 	struct termios saved;
 	struct sources src;
 	struct shell *sh;
+	int ran;
 };
 
 void line_init(struct line *l, const char *home);

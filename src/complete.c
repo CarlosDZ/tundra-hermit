@@ -210,6 +210,19 @@ void comp_word(const char *buf, size_t start, size_t cur, struct obuf *out) {
 	ob_free(&s.cur);
 }
 
+int comp_command_word(const char *buf, size_t cur, size_t *start) {
+	struct scan s;
+	scan_line(buf, cur, &s);
+	int ok = s.n == 0 && s.start < cur && !s.redir;
+	for (size_t i = s.start; ok && i < cur; i++)
+		if (strchr("'\"\\$`", buf[i]))
+			ok = 0;
+	*start = s.start;
+	reset_words(&s);
+	ob_free(&s.cur);
+	return ok;
+}
+
 static void name_desc(const char *v, struct obuf *name, const char **desc) {
 	size_t n = strcspn(v, " \t");
 	name->n = 0;

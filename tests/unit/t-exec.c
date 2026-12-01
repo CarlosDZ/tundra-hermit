@@ -7,6 +7,7 @@
 #include "parse.c"
 #include "strops.c"
 #include "test.h"
+#include "trust.c"
 #include "vars.c"
 
 extern char **environ;

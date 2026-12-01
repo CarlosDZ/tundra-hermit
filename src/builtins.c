@@ -629,17 +629,9 @@ static int bi_alias(struct shell *s, int argc, char **argv) {
 			st = 1;
 			continue;
 		}
-		if (!a) {
-			a = xmalloc(sizeof *a);
-			a->name = strndup(argv[i], nl);
-			if (!a->name)
-				arena_oom();
-			a->value = NULL;
-			a->next = s->abbrs;
-			s->abbrs = a;
-		}
-		free(a->value);
-		a->value = xstrdup(eq + 1);
+		*eq = '\0';
+		shell_abbr(s, argv[i], eq + 1);
+		*eq = '=';
 	}
 	if (bi_print(&b))
 		return 1;

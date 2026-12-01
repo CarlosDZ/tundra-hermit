@@ -31,6 +31,8 @@ struct edit_env {
 	size_t (*candidates)(void *ctx, const char *s, size_t cur,
 	                     struct cands *out, size_t *start);
 	void *cctx;
+	const char *(*abbr)(void *ctx, const char *word);
+	void *actx;
 };
 
 struct edit_snap {

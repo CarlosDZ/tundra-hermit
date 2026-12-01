@@ -7,10 +7,12 @@
 #include <unistd.h>
 
 #include "cli.h"
+#include "config.h"
 #include "exec.h"
 #include "jobs.h"
 #include "line.h"
 #include "parse.h"
+#include "prompt.h"
 #include "strops.h"
 
 extern char **environ;
@@ -39,10 +41,56 @@ static int read_source(const char *path, struct obuf *b) {
 	return rc;
 }
 
+static void config_load(struct shell *s) {
+	struct conf c = {0};
+	conf_load_file("/etc/tundra/hermit", &c);
+	struct var *home = var_find(&s->vars, "HOME");
+	if (home && home->val.n && home->val.v[0][0]) {
+		struct obuf p = {0};
+		ob_adds(&p, home->val.v[0]);
+		ob_adds(&p, "/.config/tundra/hermit");
+		conf_load_file(p.s, &c);
+		ob_free(&p);
+	}
+	if (c.prompt) {
+		free(s->prompt);
+		s->prompt = xstrdup(c.prompt);
+	}
+	for (size_t i = 0; i < c.abbr_names.n; i++)
+		shell_abbr(s, c.abbr_names.v[i], c.abbr_values.v[i]);
+	for (size_t i = 0; i < c.env_names.n; i++)
+		shell_export(s, c.env_names.v[i], c.env_values.v[i]);
+	conf_free(&c);
+}
+
+static int prompt_fn(void *ctx, const char *name, struct obuf *out) {
+	return shell_capture(ctx, name, out, 1000) < 0 ? -1 : 0;
+}
+
+static const char *first(struct shell *s, const char *name) {
+	struct var *x = var_find(&s->vars, name);
+	return x && x->val.n ? x->val.v[0] : NULL;
+}
+
+static void make_prompt(struct shell *s, struct obuf *out) {
+	struct obuf dir = {0}, git = {0};
+	const char *pwd = first(s, "PWD");
+	prompt_dir(pwd, first(s, "HOME"), &dir);
+	int branch = git_branch(pwd, &git) == 0;
+	struct prompt_in in = {dir.s, branch ? git.s : NULL, s->status, prompt_fn,
+	                       s};
+	out->n = 0;
+	prompt_expand(s->prompt ? s->prompt : PROMPT_DEFAULT, &in, out);
+	ob_add(out, '\0');
+	out->n--;
+	ob_free(&dir);
+	ob_free(&git);
+}
+
 static int repl(struct shell *s) {
 	struct line l;
 	line_init(&l, getenv("HOME"));
-	struct obuf text = {0};
+	struct obuf text = {0}, prompt = {0};
 	for (;;) {
 		if (s->jobctl) {
 			jobs_poll(s);
@@ -50,7 +98,8 @@ static int repl(struct shell *s) {
 		} else {
 			shell_reap(s);
 		}
-		int r = line_read(&l, s, "> ", &text);
+		make_prompt(s, &prompt);
+		int r = line_read(&l, s, prompt.s, &text);
 		if (r == LINE_CANCEL)
 			continue;
 		if (r == LINE_EOF) {
@@ -71,6 +120,7 @@ static int repl(struct shell *s) {
 	}
 	line_free(&l);
 	ob_free(&text);
+	ob_free(&prompt);
 	return s->status;
 }
 
@@ -102,6 +152,7 @@ int main(int argc, char **argv) {
 	} else if (mode == CLI_TERMINAL) {
 		if (jobs_init(&s) < 0)
 			shell_signals(&s);
+		config_load(&s);
 		st = repl(&s);
 	} else {
 		struct obuf b = {0};

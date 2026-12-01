@@ -66,7 +66,12 @@ static int complete_cb(void *ctx, const char *s, size_t n) {
 
 static int command_cb(void *ctx, const char *name) {
 	struct shell *s = ctx;
-	if (shell_func(s, name) || builtin_find(name))
+	if (shell_func(s, name) || builtin_find(name) || shell_abbr_find(s, name))
+		return 1;
+	struct obuf fn = {0};
+	int has_fn = *name && shell_fn_file(s, name, &fn) == 0;
+	ob_free(&fn);
+	if (has_fn)
 		return 1;
 	if (strchr(name, '/')) {
 		struct stat st;
@@ -135,10 +140,21 @@ static size_t cand_cb(void *ctx, const char *s, size_t cur, struct cands *out,
 	return complete(s, cur, &env, out, start);
 }
 
+static const char *abbr_cb(void *ctx, const char *word) {
+	return shell_abbr_find(ctx, word);
+}
+
 static struct edit_env env_of(struct line *l, struct shell *s) {
-	struct edit_env env = {
-	    complete_cb,   s,       l->hist.v, l->hist.n, l->file.all.v,
-	    l->file.all.n, cand_cb, l};
+	struct edit_env env = {.complete = complete_cb,
+	                       .ctx = s,
+	                       .hist = l->hist.v,
+	                       .nhist = l->hist.n,
+	                       .all = l->file.all.v,
+	                       .nall = l->file.all.n,
+	                       .candidates = cand_cb,
+	                       .cctx = l,
+	                       .abbr = abbr_cb,
+	                       .actx = s};
 	return env;
 }
 
@@ -276,10 +292,21 @@ static void remember(struct line *l) {
 	sl_push(&l->hist, t, l->ed.buf.n);
 }
 
-int line_read(struct line *l, struct shell *s, const char *prompt,
+int line_read(struct line *l, struct shell *s, const char *plain_prompt,
               struct obuf *res) {
 	struct edit *e = &l->ed;
 	edit_reset(e);
+	if (l->ran) {
+		char mark[48];
+		snprintf(mark, sizeof mark, "\x1b]133;D;%d\x1b\\", s->status);
+		puts_(mark);
+		l->ran = 0;
+	}
+	struct obuf marked = {0};
+	ob_adds(&marked, "\x1b]133;A\x1b\\");
+	ob_adds(&marked, plain_prompt);
+	ob_adds(&marked, "\x1b]133;B\x1b\\");
+	const char *prompt = marked.s;
 	l->sh = s;
 	if (!l->src.shell)
 		sources_init(&l->src, s);
@@ -289,8 +316,10 @@ int line_read(struct line *l, struct shell *s, const char *prompt,
 	sa.sa_handler = on_winch;
 	sigaction(SIGWINCH, &sa, NULL);
 	history_load(&l->file);
-	if (enter_raw(l) < 0)
+	if (enter_raw(l) < 0) {
+		ob_free(&marked);
 		return LINE_EOF;
+	}
 	set_shape(l);
 	term_size(l);
 	l->prev_row = 0;
@@ -365,6 +394,11 @@ int line_read(struct line *l, struct shell *s, const char *prompt,
 		puts_("^C");
 	puts_("\r\n");
 	leave_raw(l);
+	ob_free(&marked);
+	if (result == LINE_OK) {
+		puts_("\x1b]133;C\x1b\\");
+		l->ran = 1;
+	}
 	if (result != LINE_EOF)
 		remember(l);
 	if (result == LINE_OK) {

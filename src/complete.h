@@ -41,6 +41,7 @@ size_t complete(const char *buf, size_t cur, const struct comp_env *env,
 void comp_escape(const char *s, struct obuf *out);
 size_t comp_common(const struct cands *c);
 void comp_word(const char *buf, size_t start, size_t cur, struct obuf *out);
+int comp_command_word(const char *buf, size_t cur, size_t *start);
 void man_options(const char *s, size_t n, struct cands *out);
 
 #endif

@@ -74,6 +74,7 @@ struct shell {
 	struct job *jobs;
 	int cur_job, prev_job;
 	int exit_warn, exit_armed;
+	char *prompt;
 };
 
 extern volatile sig_atomic_t shell_interrupted;
@@ -102,5 +103,9 @@ int shell_out(const char *buf, size_t n);
 int shell_glob_matches(struct shell *s, const char *text);
 int shell_capture(struct shell *s, const char *text, struct obuf *out,
                   int timeout_ms);
+void shell_abbr(struct shell *s, const char *name, const char *value);
+const char *shell_abbr_find(struct shell *s, const char *name);
+struct func *shell_autoload(struct shell *s, const char *name);
+int shell_fn_file(struct shell *s, const char *name, struct obuf *path);
 
 #endif

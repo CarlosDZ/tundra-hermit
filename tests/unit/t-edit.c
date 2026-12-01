@@ -48,14 +48,28 @@ static void fk_vars(void *ctx, const char *prefix, struct cands *out) {
 static const struct comp_env fake_comp = {NULL, fk_commands, fk_vars, fk_files,
                                           NULL, NULL,        NULL};
 
+static const char *fk_abbr(void *ctx, const char *word) {
+	(void)ctx;
+	if (!strcmp(word, "gco"))
+		return "git checkout";
+	if (!strcmp(word, "ll"))
+		return "ls -l";
+	return NULL;
+}
+
 static size_t fk_candidates(void *ctx, const char *s, size_t cur,
                             struct cands *out, size_t *start) {
 	(void)ctx;
 	return complete(s, cur, &fake_comp, out, start);
 }
 
-static const struct edit_env env = {comp,   NULL, hist,          2,
-                                    shared, 3,    fk_candidates, NULL};
+static const struct edit_env env = {.complete = comp,
+                                    .hist = hist,
+                                    .nhist = 2,
+                                    .all = shared,
+                                    .nall = 3,
+                                    .candidates = fk_candidates,
+                                    .abbr = fk_abbr};
 
 static const struct {
 	const char *name;
@@ -374,6 +388,20 @@ static void t_menu(void) {
 	r("zz|", 'i', "<Tab>", "zz|", 'i');
 }
 
+static void t_abbr(void) {
+	r("|", 'i', "gco ", "git checkout |", 'i');
+	r("|", 'i', "gco x", "git checkout x|", 'i');
+	r("|", 'i', "gco<CR>", "git checkout|", 'i');
+	row("|", 'i', "gco<CR><CR>", "git checkout|", 'i', EDIT_ACCEPT);
+	r("|", 'i', "a | ll ", "a | ls -l |", 'i');
+	r("|", 'i', "if ll ", "if ls -l |", 'i');
+	r("|", 'i', "x gco ", "x gco |", 'i');
+	r("|", 'i', "'gco' ", "'gco' |", 'i');
+	r("|", 'i', "gcox ", "gcox |", 'i');
+	r("|", 'i', "sudo gco ", "sudo gco |", 'i');
+	r("|", 'i', "gco <Esc>u", "|", 'n');
+}
+
 static void t_keys(void) {
 	struct key k;
 	size_t n;
@@ -487,6 +515,7 @@ int main(void) {
 	t_visual();
 	t_history();
 	t_menu();
+	t_abbr();
 	t_keys();
 	edit_free(&ed);
 	return test_summary();

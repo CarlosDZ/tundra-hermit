@@ -23,6 +23,45 @@ A script stops at the first command that fails without a check (`if`, `while`,
 `&&`, `||` or `!`) and exits with its status. With `-c`, as on the command
 line, hermit goes on after a failure.
 
+## Configuration
+
+On a terminal, hermit reads `/etc/tundra/hermit` and then
+`~/.config/tundra/hermit`, in the format of tundra-libconf. Scripts and `-c`
+read neither. There is no startup script.
+
+```
+prompt = "{dir} {git} {status}> "
+
+abbr {
+	gco = git checkout
+}
+
+env {
+	EDITOR = icevim
+}
+```
+
+| Key | Meaning |
+|-----|---------|
+| `prompt` | The prompt, quoted to keep its spaces |
+| `abbr` | Abbreviations: the word, typed as a command and followed by Space or Enter, becomes its value on the line |
+| `env` | Variables exported to every program |
+
+The prompt fills `{dir}` (the folder, with `~` for home), `{git}` (the branch
+inside a git repository), `{status}` (the status of the last command when it
+failed) and `{fn name}` (the first line printed by the function `name`). An
+empty hole takes the space after it. Without `prompt`, it is
+`"{dir} {git} {status}> "`. The prompt and the output of each command are
+marked with OSC 133.
+
+An `alias name='value'` makes an abbreviation too.
+
+## Functions
+
+`~/.config/tundra/hermit-fn/name` holds `fn name { … }`, and is read the
+first time `name` is called. Like the configuration and the completion files,
+it is read only if its owner is root or the user and nobody else can write it.
+
 ## Completion files
 
 The options and subcommands of a program come from its completion file, and

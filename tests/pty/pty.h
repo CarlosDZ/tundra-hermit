@@ -21,6 +21,8 @@ struct term {
 	char buf[1 << 17];
 	size_t n, pos;
 	int esc;
+	char raw[1 << 17];
+	size_t nraw;
 };
 
 static char pty_home_dir[256];
@@ -104,6 +106,9 @@ static inline void term_read(struct term *t, int ms) {
 		ssize_t r = read(t->fd, tmp, sizeof tmp);
 		if (r <= 0)
 			return;
+		for (ssize_t i = 0; i < r && t->nraw + 1 < sizeof t->raw; i++)
+			t->raw[t->nraw++] = tmp[i];
+		t->raw[t->nraw] = '\0';
 		for (ssize_t i = 0; i < r && t->n + 1 < sizeof t->buf; i++) {
 			char c = tmp[i];
 			if (t->esc == 1) {
