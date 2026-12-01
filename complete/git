@@ -1,0 +1,172 @@
+# Completion of git for hermit
+
+option = --version Print the version
+option = --help Print the help
+option = -C Run as if started in this path
+option = -c Pass a configuration value
+option = --no-pager Do not pipe the output into a pager
+
+sub = add Add file contents to the index
+sub = am Apply patches from a mailbox
+sub = apply Apply a patch to files
+sub = archive Create an archive of files from a tree
+sub = bisect Find the commit that introduced a bug
+sub = blame Show who changed each line of a file
+sub = branch List, create, or delete branches
+sub = bundle Move objects and refs by archive
+sub = checkout Switch branches or restore files
+sub = cherry Find commits yet to be applied upstream
+sub = cherry-pick Apply the changes of some commits
+sub = clean Remove untracked files
+sub = clone Clone a repository into a new folder
+sub = commit Record changes to the repository
+sub = config Get and set options
+sub = describe Name a commit after the nearest tag
+sub = diff Show changes between commits and the tree
+sub = fetch Download objects and refs from a remote
+sub = format-patch Prepare patches for e-mail
+sub = gc Clean up and optimize the repository
+sub = grep Print lines matching a pattern
+sub = help Show help about git
+sub = init Create an empty repository
+sub = log Show commit logs
+sub = merge Join two or more histories
+sub = mergetool Run merge conflict tools
+sub = mv Move or rename a file
+sub = notes Add or inspect object notes
+sub = pull Fetch and integrate with another branch
+sub = push Update remote refs
+sub = range-diff Compare two commit ranges
+sub = rebase Reapply commits on top of another base
+sub = reflog Manage reflog information
+sub = remote Manage tracked repositories
+sub = reset Reset HEAD to a state
+sub = restore Restore working tree files
+sub = revert Revert some commits
+sub = rm Remove files from the tree and the index
+sub = shortlog Summarize git log output
+sub = show Show objects
+sub = sparse-checkout Reduce the working tree
+sub = stash Stash away changes
+sub = status Show the working tree status
+sub = submodule Manage submodules
+sub = switch Switch branches
+sub = tag Create, list, delete or verify tags
+sub = worktree Manage working trees
+
+add {
+	run = "git ls-files --modified --others --exclude-standard"
+}
+
+branch {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads"
+}
+
+checkout {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads refs/remotes refs/tags"
+}
+
+switch {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads refs/remotes"
+}
+
+cherry-pick {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads refs/remotes refs/tags"
+}
+
+merge {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads refs/remotes refs/tags"
+}
+
+rebase {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads refs/remotes refs/tags"
+}
+
+log {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads refs/remotes refs/tags"
+	files = yes
+}
+
+diff {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads refs/remotes refs/tags"
+	files = yes
+}
+
+show {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads refs/remotes refs/tags"
+}
+
+reset {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads refs/remotes refs/tags"
+	files = yes
+}
+
+revert {
+	run = "git for-each-ref '--format=%(refname:short)' refs/heads refs/tags"
+}
+
+restore {
+	run = "git ls-files --modified"
+}
+
+push {
+	run = "git remote"
+}
+
+pull {
+	run = "git remote"
+}
+
+fetch {
+	run = "git remote"
+}
+
+remote {
+	sub = add Add a remote
+	sub = remove Remove a remote
+	sub = rename Rename a remote
+	sub = show Show a remote
+	sub = prune Delete stale remote branches
+	sub = get-url Print the URL of a remote
+	sub = set-url Change the URL of a remote
+}
+
+stash {
+	sub = push Save changes in a new stash
+	sub = pop Apply a stash and drop it
+	sub = apply Apply a stash
+	sub = list List the stashes
+	sub = show Show the changes of a stash
+	sub = drop Remove a stash
+	sub = clear Remove all stashes
+	sub = branch Create a branch from a stash
+}
+
+worktree {
+	sub = add Create a working tree
+	sub = list List the working trees
+	sub = remove Remove a working tree
+	sub = prune Prune stale working trees
+	sub = move Move a working tree
+	sub = lock Lock a working tree
+	sub = unlock Unlock a working tree
+}
+
+submodule {
+	sub = add Add a submodule
+	sub = status Show the status of the submodules
+	sub = init Register the submodules
+	sub = update Update the submodules
+	sub = sync Synchronize the submodule URLs
+	sub = deinit Unregister submodules
+}
+
+bisect {
+	sub = start Start bisecting
+	sub = bad Mark a commit as bad
+	sub = good Mark a commit as good
+	sub = skip Skip a commit
+	sub = reset End bisecting
+	sub = run Bisect with a command
+	sub = log Show the bisect log
+}

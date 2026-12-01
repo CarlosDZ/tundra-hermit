@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "complete.h"
 #include "keys.h"
 #include "strops.h"
 
@@ -27,6 +28,9 @@ struct edit_env {
 	size_t nhist;
 	char *const *all;
 	size_t nall;
+	size_t (*candidates)(void *ctx, const char *s, size_t cur,
+	                     struct cands *out, size_t *start);
+	void *cctx;
 };
 
 struct edit_snap {
@@ -64,6 +68,10 @@ struct edit {
 	size_t sel;
 	const char *matches[EDIT_MATCHES];
 	size_t nmatch;
+	int menu;
+	struct cands cands;
+	size_t msel;
+	size_t wstart;
 };
 
 void edit_init(struct edit *e);

@@ -92,6 +92,7 @@ void line_init(struct line *l, const char *home) {
 void line_free(struct line *l) {
 	edit_free(&l->ed);
 	history_free(&l->file);
+	sources_free(&l->src);
 	sl_free(&l->hist);
 	ob_free(&l->in);
 }
@@ -126,9 +127,18 @@ static void set_shape(struct line *l) {
 	puts_(buf);
 }
 
+static size_t cand_cb(void *ctx, const char *s, size_t cur, struct cands *out,
+                      size_t *start) {
+	struct line *l = ctx;
+	struct comp_env env;
+	sources_env(&l->src, &env);
+	return complete(s, cur, &env, out, start);
+}
+
 static struct edit_env env_of(struct line *l, struct shell *s) {
-	struct edit_env env = {complete_cb,  s, l->hist.v, l->hist.n, l->file.all.v,
-	                       l->file.all.n};
+	struct edit_env env = {
+	    complete_cb,   s,       l->hist.v, l->hist.n, l->file.all.v,
+	    l->file.all.n, cand_cb, l};
 	return env;
 }
 
@@ -137,6 +147,8 @@ static void draw(struct line *l, struct shell *s, const char *prompt,
 	struct edit *e = &l->ed;
 	struct edit_env env = env_of(l, s);
 	struct render_in in;
+	char **rows = NULL;
+	size_t nrows = 0;
 	memset(&in, 0, sizeof in);
 	in.cont = "  ";
 	in.width = l->width;
@@ -167,6 +179,29 @@ static void draw(struct line *l, struct shell *s, const char *prompt,
 			edit_selection(e, &in.sel_a, &in.sel_b);
 			in.hint = edit_hint(e, &env);
 		}
+		if (!final && e->menu && e->cands.n) {
+			size_t room = l->rows > 4 ? (size_t)l->rows - 3 : 1;
+			if (room > 10)
+				room = 10;
+			size_t first = e->msel >= room ? e->msel - room + 1 : 0;
+			size_t count =
+			    e->cands.n - first < room ? e->cands.n - first : room;
+			rows = xmalloc((count + 1) * sizeof *rows);
+			for (size_t i = 0; i < count; i++) {
+				struct cand *c = &e->cands.v[first + i];
+				struct obuf r = {0};
+				ob_adds(&r, c->text);
+				if (c->desc) {
+					ob_add(&r, '\t');
+					ob_adds(&r, c->desc);
+				}
+				rows[i] = r.s;
+			}
+			nrows = count;
+			in.menu = (const char *const *)rows;
+			in.nmenu = count;
+			in.menu_sel = e->msel - first;
+		}
 	}
 	struct obuf o = {0};
 	struct render_out ro;
@@ -175,6 +210,9 @@ static void draw(struct line *l, struct shell *s, const char *prompt,
 	put(o.s, o.n);
 	ob_free(&o);
 	free(st);
+	for (size_t i = 0; i < nrows; i++)
+		free(rows[i]);
+	free(rows);
 }
 
 static void mark_line_start(int width) {
@@ -242,6 +280,9 @@ int line_read(struct line *l, struct shell *s, const char *prompt,
               struct obuf *res) {
 	struct edit *e = &l->ed;
 	edit_reset(e);
+	l->sh = s;
+	if (!l->src.shell)
+		sources_init(&l->src, s);
 	struct sigaction sa;
 	memset(&sa, 0, sizeof sa);
 	sigemptyset(&sa.sa_mask);

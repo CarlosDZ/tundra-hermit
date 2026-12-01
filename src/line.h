@@ -5,6 +5,7 @@
 
 #include "edit.h"
 #include "history.h"
+#include "sources.h"
 #include "strops.h"
 #include "vars.h"
 
@@ -22,6 +23,8 @@ struct line {
 	int shape;
 	struct history file;
 	struct termios saved;
+	struct sources src;
+	struct shell *sh;
 };
 
 void line_init(struct line *l, const char *home);

@@ -1,4 +1,5 @@
 #include "arena.c"
+#include "complete.c"
 #include "edit.c"
 #include "history.c"
 #include "keys.c"
@@ -21,7 +22,40 @@ static int comp(void *ctx, const char *s, size_t n) {
 	return nd || !pe.incomplete;
 }
 
-static const struct edit_env env = {comp, NULL, hist, 2, shared, 3};
+static void fk_commands(void *ctx, const char *prefix, struct cands *out) {
+	(void)ctx;
+	static const char *const names[] = {"git", "grep"};
+	for (size_t i = 0; i < 2; i++)
+		if (!strncmp(names[i], prefix, strlen(prefix)))
+			cands_add(out, names[i], strlen(names[i]), NULL, 0);
+}
+
+static void fk_files(void *ctx, const char *dir, const char *prefix, int which,
+                     struct cands *out) {
+	(void)ctx, (void)which;
+	static const char *const names[] = {"src", "my file"};
+	for (size_t i = 0; i < 2 && !*dir; i++)
+		if (!strncmp(names[i], prefix, strlen(prefix)))
+			cands_add(out, names[i], strlen(names[i]), NULL, i == 0);
+}
+
+static void fk_vars(void *ctx, const char *prefix, struct cands *out) {
+	(void)ctx;
+	if (!strncmp("HOME", prefix, strlen(prefix)))
+		cands_add(out, "HOME", 4, NULL, 0);
+}
+
+static const struct comp_env fake_comp = {NULL, fk_commands, fk_vars, fk_files,
+                                          NULL, NULL,        NULL};
+
+static size_t fk_candidates(void *ctx, const char *s, size_t cur,
+                            struct cands *out, size_t *start) {
+	(void)ctx;
+	return complete(s, cur, &fake_comp, out, start);
+}
+
+static const struct edit_env env = {comp,   NULL, hist,          2,
+                                    shared, 3,    fk_candidates, NULL};
 
 static const struct {
 	const char *name;
@@ -309,6 +343,37 @@ static void t_history(void) {
 	r("|", 'i', "!! <Esc>u", "|", 'n');
 }
 
+static void t_menu(void) {
+	r("gi|", 'i', "<Tab>", "git |", 'i');
+	r("g|", 'i', "<Tab>", "g|", 'i');
+	CHECK(ed.menu && ed.cands.n == 2, "an ambiguous Tab opens the menu");
+	r("g|", 'i', "<Tab><Tab>", "git |", 'i');
+	r("g|", 'i', "<Tab><C-j><Tab>", "grep |", 'i');
+	r("g|", 'i', "<Tab><C-j><C-j><CR>", "git |", 'i');
+	r("g|", 'i', "<Tab><C-k><CR>", "grep |", 'i');
+	r("g|", 'i', "<Tab><Down><CR>", "grep |", 'i');
+	r("g|", 'i', "<Tab><Esc>", "g|", 'i');
+	CHECK(!ed.menu, "Esc closes the menu and stays writing");
+	r("g|", 'i', "<Tab>r", "gr|", 'i');
+	CHECK(ed.menu && ed.cands.n == 1, "typing filters the open menu");
+	r("g|", 'i', "<Tab>r<Tab>", "grep |", 'i');
+	r("g|", 'i', "<Tab>x", "gx|", 'i');
+	CHECK(!ed.menu, "a menu with nothing left closes");
+	r("g|", 'i', "<Tab><BS>", "|", 'i');
+	CHECK(ed.menu && ed.cands.n == 2, "Backspace filters too");
+	r("ls s|", 'i', "<Tab>", "ls src/|", 'i');
+	r("ls m|", 'i', "<Tab>", "ls my\\ file |", 'i');
+	r("echo $HO|", 'i', "<Tab>", "echo $HOME |", 'i');
+	r("|", 'i', "<C- >", "|", 'i');
+	CHECK(ed.menu && ed.cands.n == 2, "Ctrl+Space opens the menu");
+	r("gi|", 'i', "<C- >", "gi|", 'i');
+	CHECK(ed.menu && ed.cands.n == 1, "Ctrl+Space shows even one choice");
+	r("gi| x", 'i', "<Tab>", "git| x", 'i');
+	r("gi|x", 'i', "<Tab>", "git |x", 'i');
+	r("g|", 'i', "<Tab><Tab><Esc>u", "|g", 'n');
+	r("zz|", 'i', "<Tab>", "zz|", 'i');
+}
+
 static void t_keys(void) {
 	struct key k;
 	size_t n;
@@ -421,6 +486,7 @@ int main(void) {
 	t_operators();
 	t_visual();
 	t_history();
+	t_menu();
 	t_keys();
 	edit_free(&ed);
 	return test_summary();

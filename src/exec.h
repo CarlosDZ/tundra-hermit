@@ -9,6 +9,7 @@
 #include "arena.h"
 #include "ast.h"
 #include "expand.h"
+#include "strops.h"
 #include "vars.h"
 
 enum ctl {
@@ -99,5 +100,7 @@ void shell_reap(struct shell *s);
 int shell_wait(struct shell *s, pid_t pid);
 int shell_out(const char *buf, size_t n);
 int shell_glob_matches(struct shell *s, const char *text);
+int shell_capture(struct shell *s, const char *text, struct obuf *out,
+                  int timeout_ms);
 
 #endif

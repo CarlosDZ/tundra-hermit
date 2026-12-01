@@ -209,6 +209,13 @@ void render(struct obuf *out, const struct render_in *in, int prev_row,
 				show = "\xe2\x86\xb5";
 				sn = 3;
 				w = 1;
+			} else if (cp == '\t') {
+				if (used + 2 > p.width - 1)
+					break;
+				ob_adds(out, m == in->menu_sel ? "  " : "  \x1b[0;90m");
+				used += 2;
+				i += len;
+				continue;
 			}
 			if (used + w > p.width - 1)
 				break;

@@ -187,6 +187,7 @@ void edit_free(struct edit *e) {
 	ob_free(&e->draft);
 	ob_free(&e->query);
 	ob_free(&e->saved);
+	cands_free(&e->cands);
 	snap_free(e->undo);
 	snap_free(e->redo);
 	memset(e, 0, sizeof *e);
@@ -213,6 +214,8 @@ void edit_reset(struct edit *e) {
 	e->help[0] = '\0';
 	e->searching = 0;
 	e->nmatch = 0;
+	e->menu = 0;
+	cands_clear(&e->cands);
 }
 
 void edit_set(struct edit *e, const char *s, size_t n) {
@@ -741,7 +744,7 @@ static void up_down(struct edit *e, const struct edit_env *env, int down) {
 	hist_go(e, env, down ? 1 : -1);
 }
 
-static int complete(const struct edit *e, const struct edit_env *env) {
+static int is_complete(const struct edit *e, const struct edit_env *env) {
 	return !env || !env->complete || env->complete(env->ctx, tx(e), e->buf.n);
 }
 
@@ -1004,10 +1007,125 @@ static void take_hint(struct edit *e, const struct edit_env *env, int word) {
 	ob_free(&t);
 }
 
+static void menu_apply(struct edit *e, size_t i) {
+	struct cand *c = &e->cands.v[i];
+	struct obuf t = {0};
+	if (c->raw)
+		ob_adds(&t, c->text);
+	else
+		comp_escape(c->text, &t);
+	if (!c->dir && (e->cur >= e->buf.n || tx(e)[e->cur] != ' '))
+		ob_add(&t, ' ');
+	if (!e->snapped) {
+		snap(e);
+		e->snapped = 1;
+	}
+	del(e, e->wstart, e->cur);
+	ins(e, e->wstart, t.s, t.n);
+	e->cur = e->wstart + t.n;
+	ob_free(&t);
+	e->menu = 0;
+	cands_clear(&e->cands);
+}
+
+static size_t gather(struct edit *e, const struct edit_env *env) {
+	cands_clear(&e->cands);
+	if (!env || !env->candidates)
+		return 0;
+	size_t start = e->cur;
+	size_t n = env->candidates(env->cctx, tx(e), e->cur, &e->cands, &start);
+	e->wstart = start <= e->cur ? start : e->cur;
+	return n;
+}
+
+static void complete_tab(struct edit *e, const struct edit_env *env, int menu) {
+	size_t n = gather(e, env);
+	e->menu = 0;
+	e->msel = 0;
+	if (n == 0)
+		return;
+	if (n == 1 && !menu) {
+		menu_apply(e, 0);
+		return;
+	}
+	size_t common = comp_common(&e->cands);
+	struct obuf word = {0};
+	comp_word(tx(e), e->wstart, e->cur, &word);
+	if (!menu && common > word.n) {
+		struct obuf t = {0}, pre = {0};
+		ob_addn(&pre, e->cands.v[0].text, common);
+		if (e->cands.v[0].raw)
+			ob_adds(&t, pre.s);
+		else
+			comp_escape(pre.s, &t);
+		if (!e->snapped) {
+			snap(e);
+			e->snapped = 1;
+		}
+		del(e, e->wstart, e->cur);
+		ins(e, e->wstart, t.s, t.n);
+		e->cur = e->wstart + t.n;
+		ob_free(&t);
+		ob_free(&pre);
+	}
+	e->menu = 1;
+	ob_free(&word);
+}
+
+static int menu_key(struct edit *e, const struct key *k) {
+	uint32_t c = k->code;
+	unsigned mods = k->mods & ~MOD_SHIFT;
+	size_t n = e->cands.n;
+	if (!e->menu || n == 0) {
+		e->menu = 0;
+		return 0;
+	}
+	if ((mods == MOD_CTRL && (c == 'j' || c == 'n')) ||
+	    (!mods && c == KEY_DOWN)) {
+		e->msel = (e->msel + 1) % n;
+		return 1;
+	}
+	if ((mods == MOD_CTRL && (c == 'k' || c == 'p')) ||
+	    (!mods && c == KEY_UP)) {
+		e->msel = e->msel ? e->msel - 1 : n - 1;
+		return 1;
+	}
+	if (!mods && (c == KEY_TAB || c == KEY_ENTER)) {
+		menu_apply(e, e->msel);
+		return 1;
+	}
+	if (c == KEY_ESC) {
+		e->menu = 0;
+		cands_clear(&e->cands);
+		return 1;
+	}
+	e->menu = 0;
+	cands_clear(&e->cands);
+	return 0;
+}
+
 static int insert_key(struct edit *e, const struct key *k,
                       const struct edit_env *env) {
 	uint32_t c = k->code;
 	unsigned mods = k->mods & ~MOD_SHIFT;
+	int was_menu = e->menu;
+	if (menu_key(e, k))
+		return EDIT_NONE;
+	if (c == KEY_TAB && !mods) {
+		complete_tab(e, env, 0);
+		return EDIT_NONE;
+	}
+	if (c == ' ' && mods == MOD_CTRL) {
+		complete_tab(e, env, 1);
+		return EDIT_NONE;
+	}
+	if (was_menu && ((c >= 0x20 && c < KEY_ENTER && c != ' ' && !mods) ||
+	                 (c == KEY_BACKSPACE && !mods))) {
+		int r = insert_key(e, k, env);
+		if (gather(e, env))
+			e->menu = 1;
+		return r;
+	}
 	if (c == KEY_PASTE) {
 		insert_paste(e, k->text, k->len);
 		return EDIT_NONE;
@@ -1049,7 +1167,7 @@ static int insert_key(struct edit *e, const struct key *k,
 		if (!(k->mods & (MOD_ALT | MOD_SHIFT))) {
 			if (bang_all(e, env))
 				return EDIT_NONE;
-			if (complete(e, env))
+			if (is_complete(e, env))
 				return EDIT_ACCEPT;
 		}
 		insert_text(e, "\n", 1);
@@ -1316,7 +1434,7 @@ static int normal_key(struct edit *e, const struct key *k,
 			clamp(e);
 			return EDIT_NONE;
 		}
-		return complete(e, env) ? EDIT_ACCEPT : EDIT_NONE;
+		return is_complete(e, env) ? EDIT_ACCEPT : EDIT_NONE;
 	}
 	if (c >= KEY_ENTER)
 		return EDIT_NONE;

@@ -895,3 +895,7 @@ const struct builtin *builtin_find(const char *name) {
 	return bsearch(name, builtins, sizeof builtins / sizeof builtins[0],
 	               sizeof builtins[0], bi_cmp);
 }
+
+const char *builtin_name(size_t i) {
+	return i < sizeof builtins / sizeof builtins[0] ? builtins[i].name : NULL;
+}

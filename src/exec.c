@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -11,6 +12,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "builtins.h"
@@ -20,11 +22,13 @@
 #include "strops.h"
 
 #define NESTING_MAX 1000
+#define CAPTURE_MAX (1 << 20)
 #define DEFAULT_PATH "/usr/local/bin:/usr/bin:/bin"
 
 volatile sig_atomic_t shell_interrupted;
 
 static int ex_run(struct shell *s, struct node *n);
+static void ex_null_fds(int all);
 
 void shell_error(struct shell *s, const char *fmt, ...) {
 	char msg[1024];
@@ -508,6 +512,76 @@ int shell_glob_matches(struct shell *s, const char *text) {
 	}
 	arena_free(&a);
 	return ok;
+}
+
+int shell_capture(struct shell *s, const char *text, struct obuf *out,
+                  int timeout_ms) {
+	struct arena a;
+	arena_init(&a);
+	struct parse_error pe;
+	struct node *prog = parse_program(&a, text, strlen(text), &pe);
+	int p[2];
+	if (!prog || pipe2(p, O_CLOEXEC) < 0) {
+		arena_free(&a);
+		return -1;
+	}
+	pid_t pid = ex_fork(s, NULL, FORK_PLAIN);
+	if (pid < 0) {
+		close(p[0]);
+		close(p[1]);
+		arena_free(&a);
+		return -1;
+	}
+	if (pid == 0) {
+		setpgid(0, 0);
+		ex_null_fds(1);
+		dup2(p[1], STDOUT_FILENO);
+		close(p[0]);
+		close(p[1]);
+		s->strict = 0;
+		int st = ex_run(s, prog);
+		ex_child_exit(s, st);
+	}
+	setpgid(pid, pid);
+	close(p[1]);
+	struct timespec t0;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	int killed = 0;
+	for (;;) {
+		struct timespec t1;
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		long left = timeout_ms - ((t1.tv_sec - t0.tv_sec) * 1000 +
+		                          (t1.tv_nsec - t0.tv_nsec) / 1000000);
+		struct pollfd pf = {p[0], POLLIN, 0};
+		int r = left > 0 ? poll(&pf, 1, (int)left) : 0;
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0) {
+			killpg(pid, SIGKILL);
+			killed = 1;
+			break;
+		}
+		char buf[4096];
+		ssize_t n = read(p[0], buf, sizeof buf);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			break;
+		if (out->n + (size_t)n > CAPTURE_MAX) {
+			killpg(pid, SIGKILL);
+			killed = 1;
+			break;
+		}
+		ob_addn(out, buf, (size_t)n);
+	}
+	close(p[0]);
+	int ws;
+	while (waitpid(pid, &ws, 0) < 0 && errno == EINTR)
+		;
+	arena_free(&a);
+	if (killed)
+		return -1;
+	return WIFEXITED(ws) ? WEXITSTATUS(ws) : 128 + WTERMSIG(ws);
 }
 
 int shell_find_path(struct shell *s, const char *name, char *buf, size_t n) {

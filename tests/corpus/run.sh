@@ -148,7 +148,8 @@ run_case() {
 	else
 		text=true
 	fi
-	(cd "$fix/work" && exec env -i PATH="$fix/bin:/usr/bin:/bin" \
+	(cd "$fix/work" && exec env -i ${LD_LIBRARY_PATH:+LD_LIBRARY_PATH="$LD_LIBRARY_PATH"} \
+		PATH="$fix/bin:/usr/bin:/bin" \
 		HOME="$fix/home" USER=tundra LC_ALL=C TZ=UTC TERM=dumb \
 		CORPUS_LOG="$fix/log" "$shell" -c "$text") \
 		</dev/null >"$fix/stdout" 2>"$fix/stderr"
