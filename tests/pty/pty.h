@@ -145,6 +145,19 @@ static inline const char *expect(struct term *t, const char *want, int ms) {
 	}
 }
 
+static inline void dump_tail(struct term *t, int ws) {
+	size_t from = t->n > 1200 ? t->n - 1200 : 0;
+	printf("# wait status %d, last of the screen:\n# ", ws);
+	for (size_t i = from; i < t->n; i++) {
+		char c = t->buf[i];
+		if (c == '\n')
+			printf("\n# ");
+		else if ((unsigned char)c >= 0x20)
+			putchar(c);
+	}
+	putchar('\n');
+}
+
 static inline void ready(struct term *t) {
 	expect(t, "> ", 5000);
 	pause_ms(100);

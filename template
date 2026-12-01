@@ -2,7 +2,9 @@
 pkgname=tundra-hermit
 version=0.1
 revision=0
+depends="tundra-libconf>=0.1_0"
 build_style=gnu-makefile
+makedepends="tundra-libconf-devel"
 make_check_target=check-unit
 register_shell="/usr/bin/hermit"
 short_desc="Shell of Tundra OS"

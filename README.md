@@ -14,6 +14,51 @@ hermit --version
 Without a script, hermit reads its commands from the terminal, or from its
 standard input when that is not a terminal.
 
+Variables are lists that are never split, blocks go between braces and a
+script stops at its first unchecked failure; the simple commands of POSIX are
+taken as they come, to paste commands from elsewhere. ADR-046 has the whole
+language.
+
+## The command line
+
+| Key | Writing | Normal mode |
+|-----|---------|-------------|
+| Enter | Runs the command, or opens a new line while it is not complete | Runs the command |
+| Alt + Enter | A new line | |
+| Esc | To normal mode | Cancels a command half typed, like `d` |
+| Tab | Completes, and shows the menu when there is more than one choice | |
+| Ctrl + Space | Shows the menu | |
+| Ctrl + J, Ctrl + K | Move in the menu or the search | |
+| Ctrl + R | Searches the shared history | `/` searches it |
+| Ctrl + L, Alt + L | Take the suggestion, or a word of it | |
+| Up, Down | Lines of the command, then the history of the session | `k`, `j` |
+| Ctrl + W, Ctrl + U | Delete a word, or up to the start of the line | |
+| Ctrl + C | Cancels the line; Up brings it back | Cancels the line |
+| Ctrl + D | Leaves, on an empty line | |
+| `?` | | The `--help` of the command under the cursor, in `less` |
+
+Normal mode follows vim: motions, counts, `d`, `c` and `y` with text objects,
+visual mode, `u` and Ctrl + R. As in icevim, `H` and `L` go to the start and
+the end, `d`, `D`, `x` and `X` delete without copying, Space `x` and Space `xx`
+cut, and `p` in visual mode keeps what was copied.
+
+`!!`, `!$` and `!text` become the command they stand for when Space follows
+them; on Enter they are shown first, and a second Enter runs the line.
+
+## History
+
+Every command goes to `~/.local/state/tundra/hermit/history`, shared by all
+sessions as it is written, except one that starts with a space. Up walks the
+commands of the session, cancelled ones included; the search sees all.
+
+## Jobs
+
+Ctrl + Z stops the command in the foreground; `jobs`, `fg`, `bg`, `kill %1`
+and `wait %1` handle the jobs. `exit` with jobs left warns, and a second
+`exit` hangs them up, as closing the terminal does. `command &detach` leaves
+the session, with its input from `/dev/null` and its output dropped unless it
+is redirected.
+
 ## Exit status
 
 As every shell, the status of the last command. hermit itself exits with `2` on

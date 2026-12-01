@@ -66,8 +66,10 @@ static void editing(void) {
 	ready(&t);
 	send(&t, "\x04");
 	int ws = term_wait(&t);
-	term_close(&t);
 	CHECK(ws != -1 && WIFEXITED(ws), "Ctrl+D on an empty line leaves");
+	if (ws == -1 || !WIFEXITED(ws))
+		dump_tail(&t, ws);
+	term_close(&t);
 }
 
 int main(void) {
