@@ -45,8 +45,8 @@ static void fk_vars(void *ctx, const char *prefix, struct cands *out) {
 		cands_add(out, "HOME", 4, NULL, 0);
 }
 
-static const struct comp_env fake_comp = {NULL, fk_commands, fk_vars, fk_files,
-                                          NULL, NULL,        NULL};
+static const struct comp_env fake_comp = {
+    .commands = fk_commands, .variables = fk_vars, .files = fk_files};
 
 static const char *fk_abbr(void *ctx, const char *word) {
 	(void)ctx;

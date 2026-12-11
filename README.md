@@ -111,8 +111,11 @@ it is read only if its owner is root or the user and nobody else can write it.
 
 ## Completion files
 
-The options and subcommands of a program come from its completion file, and
-otherwise from its man page. A file per program, named after it, in the format
+The options, subcommands and arguments of a program come from its tome:
+`name.tome`, or `name-sub.tome` for a subcommand, in
+`~/.local/share/tundra/tome/` first, then `/usr/share/tundra/tome/`. Without a
+tome, they come from its completion file, and otherwise from its man page. A
+completion file per program, named after it, in the format
 of tundra-libconf: `~/.config/tundra/hermit-complete/` first, then
 `/usr/share/tundra/hermit/complete/`. A file is read only if its owner is root
 or the user and nobody else can write it, since its `run` commands are run.

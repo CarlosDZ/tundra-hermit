@@ -93,19 +93,126 @@ static int f_run(void *ctx, const char *cmd, struct obuf *out) {
 	return 0;
 }
 
-static int f_man(void *ctx, const char *name, struct obuf *out) {
+static const char tome_sudo[] = "name = sudo\n"
+                                "brief = run as another user\n"
+                                "shelf = security\n"
+                                "usage = sudo [options] <command:text>...\n"
+                                "flag -u, --user <user:user> {\n"
+                                "\tbrief = run as <user>\n"
+                                "}\n"
+                                "flag -E {\n"
+                                "\tbrief = keep the environment\n"
+                                "}\n"
+                                "flag --chdir=<dir:dir> {\n"
+                                "\tbrief = run in <dir>\n"
+                                "}\n";
+
+static const char tome_ssh[] =
+    "name = ssh\n"
+    "brief = remote login\n"
+    "shelf = network\n"
+    "usage = ssh [options] <destination:ssh-host> [<command:text>]\n"
+    "type ssh-host {\n"
+    "\tvalues = web db\n"
+    "}\n"
+    "flag -L <port:port>:<host:host>:<hostport:port> {\n"
+    "\tbrief = local port forwarding\n"
+    "}\n"
+    "flag -E <hash:hash> {\n"
+    "\tbrief = hash\n"
+    "}\n"
+    "type hash {\n"
+    "\trun = git branches\n"
+    "}\n"
+    "mode -Q {\n"
+    "\tbrief = query\n"
+    "\tusage = ssh -Q <what:text>\n"
+    "}\n";
+
+static const char tome_pkg[] = "name = pkg\n"
+                               "brief = packages\n"
+                               "shelf = system\n"
+                               "usage = pkg [options]\n"
+                               "type pkg-name {\n"
+                               "\tvalues = vim nano\n"
+                               "}\n"
+                               "flag -v {\n"
+                               "\tbrief = verbose\n"
+                               "}\n";
+
+static const char tome_pkg_add[] =
+    "name = pkg add\n"
+    "parent = pkg\n"
+    "brief = add packages\n"
+    "shelf = system\n"
+    "usage = pkg add [options] <name:pkg-name>...\n"
+    "flag -n {\n"
+    "\tbrief = dry run\n"
+    "}\n";
+
+static struct {
+	const char *name;
+	const char *text;
+	size_t len;
+	int troff;
+	struct ttome *t;
+} tomes[] = {
+    {"sudo", tome_sudo, sizeof tome_sudo - 1, 0, NULL},
+    {"ssh", tome_ssh, sizeof tome_ssh - 1, 0, NULL},
+    {"pkg", tome_pkg, sizeof tome_pkg - 1, 0, NULL},
+    {"pkg add", tome_pkg_add, sizeof tome_pkg_add - 1, 0, NULL},
+    {"ls", man_ls, sizeof man_ls - 1, 1, NULL},
+    {"git checkout", man_checkout, sizeof man_checkout - 1, 1, NULL},
+};
+
+static const struct ttome *f_page(const char *name, int troff) {
+	for (size_t i = 0; i < sizeof tomes / sizeof tomes[0]; i++) {
+		if (strcmp(tomes[i].name, name) || tomes[i].troff != troff)
+			continue;
+		if (!tomes[i].t) {
+			struct ttome_error err;
+			tomes[i].t = tomes[i].troff
+			                 ? ttome_troff(tomes[i].text, tomes[i].len, &err)
+			                 : ttome_parse(tomes[i].text, tomes[i].len, &err);
+			if (!tomes[i].t)
+				printf("# %s:%d: %s\n", name, err.line, err.msg);
+		}
+		return tomes[i].t;
+	}
+	return NULL;
+}
+
+static const struct ttome *f_tome(void *ctx, const char *name) {
 	(void)ctx;
-	if (!strcmp(name, "ls"))
-		ob_adds(out, man_ls);
-	else if (!strcmp(name, "git-checkout"))
-		ob_adds(out, man_checkout);
-	else
-		return -1;
-	return 0;
+	return f_page(name, 0);
+}
+
+static const struct ttome *f_man(void *ctx, const char *name) {
+	(void)ctx;
+	return f_page(name, 1);
+}
+
+static void f_subs(void *ctx, const char *cmd, const char *prefix,
+                   struct cands *out) {
+	(void)ctx;
+	static const char *const subs[] = {"add", "del"};
+	for (size_t i = 0; i < 2 && !strcmp(cmd, "pkg"); i++)
+		if (!strncmp(subs[i], prefix, strlen(prefix)))
+			cands_add(out, subs[i], 3, NULL, 0);
+}
+
+static void f_names(void *ctx, const char *type, const char *prefix,
+                    struct cands *out) {
+	(void)ctx;
+	static const char *const users[] = {"daemon", "root"};
+	for (size_t i = 0; i < 2 && !strcmp(type, "user"); i++)
+		if (!strncmp(users[i], prefix, strlen(prefix)))
+			cands_add(out, users[i], strlen(users[i]), NULL, 0);
 }
 
 static const struct comp_env env = {NULL,   f_commands, f_variables, f_files,
-                                    f_spec, f_run,      f_man};
+                                    f_spec, f_run,      f_tome,      f_man,
+                                    f_subs, f_names};
 
 static void c(const char *line, const char *want, size_t want_start) {
 	struct cands out = {0};
@@ -177,6 +284,27 @@ static void t_complete(void) {
 	c("ls My\\ D", "My Docs/", 3);
 	c("echo a; ls s", "src/", 11);
 	c("ls x\\\n  s", "src/", 8);
+	c("sudo -", "--chdir|--user|-E|-u", 5);
+	c("sudo -u ", "daemon|root", 8);
+	c("sudo --user r", "root", 12);
+	c("sudo -u root gi", "git", 13);
+	c("sudo -u root git ch", "checkout|cherry-pick", 17);
+	c("sudo -E ca", "cat", 8);
+	c("ssh ", "db|web", 4);
+	c("ssh -", "-E|-L|-Q", 4);
+	c("ssh -L ", "", 7);
+	c("ssh -E ", "feature-one|feature-two|main", 7);
+	c("ssh -v w", "web", 7);
+	c("ssh web R", "README.md", 8);
+	c("ssh web x y", "", 10);
+	c("ssh -- -", "", 7);
+	c("pkg ", "add|del", 4);
+	c("pkg a", "add", 4);
+	c("pkg -v a", "add", 7);
+	c("pkg add ", "nano|vim", 8);
+	c("pkg add vim n", "nano", 12);
+	c("pkg add -", "-n", 8);
+	c("pkg del ", "", 8);
 }
 
 static void t_parts(void) {
@@ -195,47 +323,6 @@ static void t_parts(void) {
 	cands_add(&x, "fè", 3, NULL, 0);
 	CHECK(comp_common(&x) == 1, "the common prefix does not split a character");
 	cands_free(&x);
-}
-
-static const char *opts(const char *troff) {
-	static char out[512];
-	struct cands c = {0};
-	man_options(troff, strlen(troff), &c);
-	out[0] = '\0';
-	for (size_t i = 0; i < c.n; i++) {
-		if (i)
-			strcat(out, "|");
-		strcat(out, c.v[i].text);
-		if (c.v[i].desc) {
-			strcat(out, "=");
-			strcat(out, c.v[i].desc);
-		}
-	}
-	cands_free(&c);
-	return out;
-}
-
-static void t_man(void) {
-	CHECK(!strcmp(opts(man_ls), "-a=do not ignore entries starting with "
-	                            ".|--all=do not ignore entries starting with "
-	                            ".|-A=do not list implied . and ..|--almost-"
-	                            "all=do not list implied . and ..|--color="
-	                            "colorize the output"),
-	      "man pages made by help2man");
-	CHECK(!strcmp(opts(".Sh OPTIONS\n.Bl -tag\n.It Fl a\nShow all.\n.It "
-	                   "Fl \\-long Ar n\nLong one.\n"),
-	              "-a=Show all|--long=Long one"),
-	      "mdoc man pages");
-	CHECK(!strcmp(opts(".IP \"\\-x, \\-\\-extra\" 4\nAn extra flag.\n"),
-	              "-x=An extra flag|--extra=An extra flag"),
-	      ".IP tags");
-	CHECK(!strcmp(opts(".TP\n.B \\-\\-verbose\nTalk.\n.TP\n.BI \\-o \" file\"\n"
-	                   "Out.\n"),
-	              "--verbose=Talk|-o=Out"),
-	      ".B and .BI tags");
-	CHECK(!strcmp(opts(".TP\nplain words\nnothing.\n"), ""),
-	      "a tag without options adds nothing");
-	CHECK(!strcmp(opts(""), ""), "an empty page");
 }
 
 static unsigned long rnd_state = 88172645463325252UL;
@@ -279,16 +366,15 @@ static void t_torture(void) {
 		if (start > n)
 			bad = 1;
 		cands_free(&out);
-		man_options(text, n, &out);
-		cands_free(&out);
 	}
-	CHECK(!bad, "3000 random lines complete and parse as man pages");
+	CHECK(!bad, "3000 random lines complete");
 }
 
 int main(void) {
 	t_complete();
 	t_parts();
-	t_man();
 	t_torture();
+	for (size_t i = 0; i < sizeof tomes / sizeof tomes[0]; i++)
+		ttome_free(tomes[i].t);
 	return test_summary();
 }

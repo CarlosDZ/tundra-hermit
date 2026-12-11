@@ -4,11 +4,12 @@ VERSION = $(shell grep '^version=' metapkg | cut -d= -f2)
 TUNDRA_STD  = -std=c11
 TUNDRA_DEFS = -D_GNU_SOURCE -DTUNDRA_HERMIT_VERSION=\"$(VERSION)\"
 TUNDRA_INC  = -Isrc
-TUNDRA_LIBS = -ltundra-conf
+TUNDRA_LIBS = -ltundra-conf -ltundra-tome
 
 CONF_DEV ?= $(wildcard ../tundra-libconf)
-DEV_BUILDS   = $(foreach d,$(CONF_DEV),$(abspath $(d))/build)
-TUNDRA_INC  += $(foreach d,$(CONF_DEV),-I$(d)/include)
+TOME_DEV ?= $(wildcard ../tundra-libtome)
+DEV_BUILDS   = $(foreach d,$(CONF_DEV) $(TOME_DEV),$(abspath $(d))/build)
+TUNDRA_INC  += $(foreach d,$(CONF_DEV) $(TOME_DEV),-I$(d)/include)
 TUNDRA_LIBS := $(DEV_BUILDS:%=-L%) $(DEV_BUILDS:%=-Wl,-rpath-link,%) \
                $(TUNDRA_LIBS)
 TEST_RPATH   = $(DEV_BUILDS:%=-Wl,-rpath,%)

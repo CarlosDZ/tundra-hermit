@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <tundra/conf.h>
+#include <tundra/tome.h>
 
 #include "strops.h"
 
@@ -33,7 +34,12 @@ struct comp_env {
 	              struct cands *out);
 	int (*spec)(void *ctx, const char *cmd, struct tconf *g);
 	int (*run)(void *ctx, const char *cmd, struct obuf *out);
-	int (*man)(void *ctx, const char *name, struct obuf *out);
+	const struct ttome *(*tome)(void *ctx, const char *name);
+	const struct ttome *(*man)(void *ctx, const char *name);
+	void (*subs)(void *ctx, const char *cmd, const char *prefix,
+	             struct cands *out);
+	void (*names)(void *ctx, const char *type, const char *prefix,
+	              struct cands *out);
 };
 
 size_t complete(const char *buf, size_t cur, const struct comp_env *env,
@@ -42,6 +48,5 @@ void comp_escape(const char *s, struct obuf *out);
 size_t comp_common(const struct cands *c);
 void comp_word(const char *buf, size_t start, size_t cur, struct obuf *out);
 int comp_command_word(const char *buf, size_t cur, size_t *start);
-void man_options(const char *s, size_t n, struct cands *out);
 
 #endif

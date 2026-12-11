@@ -15,7 +15,7 @@ static void put_file(const char *path, const char *text, int mode) {
 
 static void sh(const char *fmt, const char *arg) {
 	char cmd[1024];
-	snprintf(cmd, sizeof cmd, fmt, arg, arg, arg);
+	snprintf(cmd, sizeof cmd, fmt, arg, arg, arg, arg);
 	if (system(cmd) != 0) {
 		fprintf(stderr, "failed: %s\n", cmd);
 		exit(1);
@@ -25,7 +25,7 @@ static void sh(const char *fmt, const char *arg) {
 static void setup(void) {
 	const char *h = pty_home();
 	sh("mkdir -p '%s/.config/tundra/hermit-complete' '%s/man/man1' "
-	   "'%s/bin'",
+	   "'%s/bin' '%s/.local/share/tundra/tome'",
 	   h);
 	char path[512];
 	snprintf(path, sizeof path,
@@ -85,6 +85,46 @@ int main(void) {
 	send(&t, "hermit-loose t\t");
 	CHECK(expect(&t, "trusted-sub", 5000),
 	      "it is read once only its owner can write it");
+	send(&t, "\x15");
+	pause_ms(200);
+	send(&t, "hermit-demo -\t");
+	CHECK(expect(&t, "--verbose  Tell more", 5000),
+	      "without a tome, options come from the man page");
+	send(&t, "\x0a\t\x15");
+	snprintf(path, sizeof path, "%s/.local/share/tundra/tome/hermit-demo.tome",
+	         pty_home());
+	put_file(path,
+	         "name = hermit-demo\nbrief = demo\nshelf = text\n"
+	         "usage = hermit-demo [options]\nflag -y {\n\tbrief = yank\n}\n"
+	         "flag -z {\n\tbrief = zap\n}\n",
+	         0644);
+	snprintf(path, sizeof path,
+	         "%s/.local/share/tundra/tome/hermit-demo-push.tome", pty_home());
+	put_file(path,
+	         "name = hermit-demo push\nparent = hermit-demo\nbrief = send it\n"
+	         "shelf = text\nusage = hermit-demo push\n",
+	         0644);
+	pause_ms(200);
+	send(&t, "hermit-demo -\t");
+	CHECK(expect(&t, "-z  zap", 5000),
+	      "a tome written meanwhile is read, and wins over the man page");
+	send(&t, "\x0a\t\x15");
+	pause_ms(200);
+	send(&t, "hermit-demo p\t");
+	CHECK(expect(&t, "push", 5000), "subcommands come from their tomes");
+	send(&t, "\x15");
+	snprintf(path, sizeof path,
+	         "%s/.local/share/tundra/tome/hermit-demo-pull.tome", pty_home());
+	put_file(path,
+	         "name = hermit-demo pull\nparent = hermit-demo\nbrief = get it\n"
+	         "shelf = text\nusage = hermit-demo pull\n",
+	         0666);
+	pause_ms(200);
+	send(&t, "hermit-demo pu\t");
+	pause_ms(500);
+	term_read(&t, 300);
+	CHECK(!strstr(t.buf + t.pos, "pull"),
+	      "a tome others can write is not read");
 	send(&t, "\x15"
 	         "exit\r");
 	term_wait(&t);

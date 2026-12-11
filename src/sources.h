@@ -9,16 +9,24 @@
 
 struct shell;
 
-#define MAN_CACHE 8
+#define TOME_CACHE 8
+
+struct tome_slot {
+	char *name;
+	int man;
+	struct ttome *t;
+	char *path;
+	struct timespec mtime;
+	struct timespec dirs[2];
+};
 
 struct sources {
 	struct shell *shell;
 	struct strlist path_cmds;
 	char *path_key;
 	struct timespec path_mtime_sum;
-	char *man_name[MAN_CACHE];
-	struct obuf man_text[MAN_CACHE];
-	int man_next;
+	struct tome_slot tomes[TOME_CACHE];
+	int tome_next;
 };
 
 void sources_init(struct sources *src, struct shell *s);
