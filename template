@@ -1,6 +1,6 @@
 # Template file for 'tundra-hermit'
 pkgname=tundra-hermit
-version=0.2
+version=0.3
 revision=0
 depends="tundra-libconf>=0.1_0 tundra-libtome>=0.1_0"
 build_style=gnu-makefile
