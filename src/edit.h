@@ -62,6 +62,9 @@ struct edit {
 	struct obuf draft;
 	long want_col;
 	char help[256];
+	size_t help_a, help_b;
+	int ph;
+	size_t ph_a, ph_b;
 	int searching;
 	struct obuf query;
 	struct obuf saved;
@@ -80,6 +83,8 @@ void edit_init(struct edit *e);
 void edit_free(struct edit *e);
 void edit_reset(struct edit *e);
 void edit_set(struct edit *e, const char *s, size_t n);
+void edit_replace(struct edit *e, size_t a, size_t b, const char *s, size_t n);
+int edit_mark(const char *s, size_t n, size_t *a, size_t *b);
 int edit_key(struct edit *e, const struct key *k, const struct edit_env *env);
 int edit_selection(const struct edit *e, size_t *a, size_t *b);
 void edit_search_update(struct edit *e, const struct edit_env *env);

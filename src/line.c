@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
 #include <signal.h>
@@ -19,6 +20,7 @@
 
 #define ESC_WAIT_MS 30
 #define INPUT_MAX (16 << 20)
+#define CMDFILE_MAX (64 << 10)
 
 static volatile sig_atomic_t resized;
 
@@ -97,11 +99,60 @@ void line_init(struct line *l, const char *home) {
 }
 
 void line_free(struct line *l) {
+	if (l->cmdfile)
+		unlink(l->cmdfile);
+	free(l->cmdfile);
 	edit_free(&l->ed);
 	history_free(&l->file);
 	sources_free(&l->src);
 	sl_free(&l->hist);
 	ob_free(&l->in);
+}
+
+void line_cmdfile(struct line *l, struct shell *s) {
+	const char *dir = getenv("XDG_RUNTIME_DIR");
+	struct stat st;
+	if (!dir || dir[0] != '/' || stat(dir, &st) < 0 || !S_ISDIR(st.st_mode) ||
+	    st.st_uid != geteuid() || (st.st_mode & 077))
+		return;
+	struct obuf p = {0};
+	char pid[24];
+	snprintf(pid, sizeof pid, "%ld", (long)getpid());
+	ob_adds(&p, dir);
+	ob_adds(&p, "/hermit-line.");
+	ob_adds(&p, pid);
+	unlink(p.s);
+	l->cmdfile = p.s;
+	shell_export(s, "HERMIT_LINE", p.s);
+}
+
+static int take_cmdfile(struct line *l, struct obuf *out) {
+	out->n = 0;
+	if (!l->cmdfile)
+		return -1;
+	int fd = open(l->cmdfile, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	unlink(l->cmdfile);
+	if (fd < 0)
+		return -1;
+	struct stat st;
+	int rc = -1;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid() &&
+	    st.st_size <= CMDFILE_MAX) {
+		char buf[4096];
+		ssize_t r;
+		rc = 0;
+		while ((r = read(fd, buf, sizeof buf)) > 0 && out->n < CMDFILE_MAX)
+			for (ssize_t i = 0; i < r; i++)
+				if ((unsigned char)buf[i] >= 0x20 || buf[i] == '\n' ||
+				    buf[i] == '\t')
+					ob_add(out, buf[i]);
+		if (r < 0)
+			rc = -1;
+	}
+	close(fd);
+	while (out->n && (out->s[out->n - 1] == '\n' || out->s[out->n - 1] == ' '))
+		out->n--;
+	return rc;
 }
 
 static int enter_raw(struct line *l) {
@@ -280,22 +331,67 @@ static int read_more(struct line *l) {
 	return 1;
 }
 
+static void quote(struct obuf *b, const char *s, size_t n) {
+	ob_add(b, '\'');
+	for (size_t i = 0; i < n; i++) {
+		if (s[i] == '\'')
+			ob_add(b, '\'');
+		ob_add(b, s[i]);
+	}
+	ob_add(b, '\'');
+}
+
+static void keep_path(const char *word, struct obuf *got) {
+	const char *base = strrchr(word, '/');
+	if (!base || !base[1])
+		return;
+	base++;
+	size_t bl = strlen(base);
+	if (got->n < bl || memcmp(got->s, base, bl) ||
+	    (got->n > bl && got->s[bl] != ' '))
+		return;
+	struct obuf o = {0};
+	ob_adds(&o, word);
+	ob_addn(&o, got->s + bl, got->n - bl);
+	got->n = 0;
+	ob_addn(got, o.s, o.n);
+	ob_free(&o);
+}
+
+static int help_tome(struct line *l, struct shell *s) {
+	char path[PATH_MAX];
+	if (!l->cmdfile || shell_find_path(s, "tome", path, sizeof path) < 0)
+		return 0;
+	struct edit *e = &l->ed;
+	struct obuf cmd = {0}, got = {0};
+	ob_adds(&cmd, "tome --line ");
+	quote(&cmd, e->buf.s + e->help_a, e->help_b - e->help_a);
+	unlink(l->cmdfile);
+	shell_run(s, cmd.s, cmd.n);
+	int done = s->status != 1;
+	if (take_cmdfile(l, &got) == 0 && got.n) {
+		keep_path(e->help, &got);
+		edit_replace(e, e->help_a, e->help_b, got.s, got.n);
+		done = 1;
+	}
+	ob_free(&cmd);
+	ob_free(&got);
+	return done;
+}
+
 static void help(struct line *l, struct shell *s, const char *prompt) {
 	draw(l, s, prompt, 1);
 	puts_("\r\n");
 	leave_raw(l);
-	struct obuf cmd = {0};
-	ob_add(&cmd, '\'');
-	for (const char *p = l->ed.help; *p; p++) {
-		if (*p == '\'')
-			ob_add(&cmd, '\'');
-		ob_add(&cmd, *p);
-	}
-	ob_adds(&cmd, "' --help 2>&1 | less");
 	int status = s->status;
-	shell_run(s, cmd.s, cmd.n);
+	if (!help_tome(l, s)) {
+		struct obuf cmd = {0};
+		quote(&cmd, l->ed.help, strlen(l->ed.help));
+		ob_adds(&cmd, " --help 2>&1 | less");
+		shell_run(s, cmd.s, cmd.n);
+		ob_free(&cmd);
+	}
 	s->status = status;
-	ob_free(&cmd);
 	enter_raw(l);
 	set_shape(l);
 	l->prev_row = 0;
@@ -323,6 +419,10 @@ int line_read(struct line *l, struct shell *s, const char *plain_prompt,
 		puts_(mark);
 		l->ran = 0;
 	}
+	struct obuf got = {0};
+	if (take_cmdfile(l, &got) == 0 && got.n)
+		edit_replace(e, 0, 0, got.s, got.n);
+	ob_free(&got);
 	struct obuf marked = {0};
 	ob_adds(&marked, "\x1b]133;A\x1b\\");
 	ob_adds(&marked, plain_prompt);

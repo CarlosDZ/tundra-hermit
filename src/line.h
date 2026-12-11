@@ -27,10 +27,12 @@ struct line {
 	struct shell *sh;
 	int ran;
 	int layers;
+	char *cmdfile;
 };
 
 void line_init(struct line *l, const char *home);
 void line_free(struct line *l);
+void line_cmdfile(struct line *l, struct shell *s);
 int line_read(struct line *l, struct shell *s, const char *prompt,
               struct obuf *out);
 

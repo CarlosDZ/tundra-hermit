@@ -506,6 +506,65 @@ static void t_torture(void) {
 	CHECK(!bad, "36000 random keys keep the cursor on a character");
 }
 
+static int mark_at(const char *s, size_t want_a, size_t want_b) {
+	size_t a, b;
+	int found = edit_mark(s, strlen(s), &a, &b);
+	if (want_a == (size_t)-1)
+		return !found;
+	return found && a == want_a && b == want_b;
+}
+
+static int now(const char *want) {
+	if (ed.buf.n == strlen(want) && !memcmp(ed.buf.s, want, ed.buf.n))
+		return 1;
+	printf("# got \"%.*s\" at %zu, want \"%s\"\n", (int)ed.buf.n, ed.buf.s,
+	       ed.cur, want);
+	return 0;
+}
+
+static void loaded(const char *s) {
+	edit_reset(&ed);
+	edit_replace(&ed, 0, 0, s, strlen(s));
+}
+
+static void t_marks(void) {
+	int last;
+	CHECK(mark_at("sudo -u root <command>", 13, 22), "a mark");
+	CHECK(mark_at("ssh -L <port>:h:1", 7, 13), "a mark glued to text");
+	CHECK(mark_at("echo '<x>' \"<y>\" \\<z> <w>", 22, 25),
+	      "quoted and escaped marks are text");
+	CHECK(mark_at("echo 'it''s <x>' <y>", 17, 20), "two quotes stay inside");
+	CHECK(mark_at("a <b c> <> x<y", (size_t)-1, 0), "not marks");
+	loaded("sudo -u root <command>");
+	CHECK(ed.cur == 13 && ed.mode == EDIT_INSERT,
+	      "a loaded command puts the cursor on its first mark");
+	feed("id", &last);
+	CHECK(now("sudo -u root id") && ed.cur == 15,
+	      "typing over a fresh mark replaces it");
+	feed("<Esc>u", &last);
+	CHECK(now("sudo -u root <command>"), "and one undo brings it back");
+	loaded("ssh <destination>");
+	feed("<Left>x", &last);
+	CHECK(now("sshx <destination>"), "a move leaves the mark as text");
+	loaded("ssh <destination>");
+	feed("<Paste:web>", &last);
+	CHECK(now("ssh web"), "a paste replaces the mark too");
+	loaded("ls -l");
+	CHECK(ed.cur == 5, "without marks the cursor goes to the end");
+	state("x; LANG=C so|rt -k <key> f > out && y", 'n');
+	feed("?", &last);
+	CHECK(last == EDIT_HELP && ed.help_a == 10 && ed.help_b == 25 &&
+	          !strcmp(ed.help, "sort"),
+	      "? takes the simple command under the cursor");
+	edit_replace(&ed, ed.help_a, ed.help_b, "sort -k 2 f", 11);
+	CHECK(now("x; LANG=C sort -k 2 f > out && y") && ed.cur == 21,
+	      "and its answer replaces just that part");
+	state("echo 'a; b' && gr|ep x", 'n');
+	feed("?", &last);
+	CHECK(last == EDIT_HELP && ed.help_a == 15 && ed.help_b == 21,
+	      "the command after another");
+}
+
 int main(void) {
 	edit_init(&ed);
 	t_torture();
@@ -517,6 +576,7 @@ int main(void) {
 	t_menu();
 	t_abbr();
 	t_keys();
+	t_marks();
 	edit_free(&ed);
 	return test_summary();
 }

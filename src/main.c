@@ -111,6 +111,7 @@ static void make_prompt(struct shell *s, struct obuf *out) {
 static int repl(struct shell *s) {
 	struct line l;
 	line_init(&l, getenv("HOME"));
+	line_cmdfile(&l, s);
 	struct obuf text = {0}, prompt = {0};
 	for (;;) {
 		if (s->jobctl) {

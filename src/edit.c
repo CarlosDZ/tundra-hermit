@@ -212,6 +212,7 @@ void edit_reset(struct edit *e) {
 	e->hpos = -1;
 	e->want_col = -1;
 	e->help[0] = '\0';
+	e->ph = 0;
 	e->searching = 0;
 	e->nmatch = 0;
 	e->menu = 0;
@@ -223,6 +224,61 @@ void edit_set(struct edit *e, const char *s, size_t n) {
 	ob_addn(&e->buf, s, n);
 	e->cur = e->buf.n;
 	clamp(e);
+}
+
+static int mark_char(char c) {
+	return isalnum((unsigned char)c) || c == '_' || c == '-';
+}
+
+static size_t mark_len(const char *s, size_t n) {
+	if (n < 3 || s[0] != '<')
+		return 0;
+	size_t i = 1;
+	while (i < n && mark_char(s[i]))
+		i++;
+	return i > 1 && i < n && s[i] == '>' ? i + 1 : 0;
+}
+
+int edit_mark(const char *s, size_t n, size_t *a, size_t *b) {
+	int sq = 0, dq = 0;
+	for (size_t i = 0; i < n; i++) {
+		char c = s[i];
+		if (sq) {
+			if (c == '\'' && i + 1 < n && s[i + 1] == '\'')
+				i++;
+			else if (c == '\'')
+				sq = 0;
+		} else if (c == '\\') {
+			i++;
+		} else if (dq) {
+			dq = c != '"';
+		} else if (c == '\'') {
+			sq = 1;
+		} else if (c == '"') {
+			dq = 1;
+		} else if (mark_len(s + i, n - i)) {
+			*a = i;
+			*b = i + mark_len(s + i, n - i);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+void edit_replace(struct edit *e, size_t a, size_t b, const char *s, size_t n) {
+	snap(e);
+	e->snapped = 0;
+	del(e, a, b);
+	ins(e, a, s, n);
+	e->mode = EDIT_INSERT;
+	e->menu = 0;
+	e->cur = a + n;
+	size_t ma, mb;
+	e->ph = edit_mark(s, n, &ma, &mb);
+	if (e->ph) {
+		e->ph_a = e->cur = a + ma;
+		e->ph_b = a + mb;
+	}
 }
 
 int edit_selection(const struct edit *e, size_t *a, size_t *b) {
@@ -748,6 +804,37 @@ static int is_complete(const struct edit *e, const struct edit_env *env) {
 	return !env || !env->complete || env->complete(env->ctx, tx(e), e->buf.n);
 }
 
+static size_t help_end(const char *s, size_t i, size_t n) {
+	int sq = 0, dq = 0;
+	for (; i < n; i++) {
+		char c = s[i];
+		if (sq) {
+			if (c == '\'' && i + 1 < n && s[i + 1] == '\'')
+				i++;
+			else if (c == '\'')
+				sq = 0;
+		} else if (c == '\\') {
+			i++;
+		} else if (dq) {
+			dq = c != '"';
+		} else if (c == '\'') {
+			sq = 1;
+		} else if (c == '"') {
+			dq = 1;
+		} else if (strchr(";|&(){}\n>", c) ||
+		           (c == '<' && !mark_len(s + i, n - i))) {
+			break;
+		} else if (c == '<') {
+			i += mark_len(s + i, n - i) - 1;
+		}
+	}
+	if (i > n)
+		i = n;
+	while (i > 0 && (s[i - 1] == ' ' || s[i - 1] == '\t'))
+		i--;
+	return i;
+}
+
 static int help_word(struct edit *e) {
 	const char *s = tx(e);
 	size_t i = e->cur;
@@ -776,6 +863,8 @@ static int help_word(struct edit *e) {
 			return 0;
 		memcpy(e->help, s + i, n);
 		e->help[n] = '\0';
+		e->help_a = i;
+		e->help_b = help_end(s, j, e->buf.n);
 		return 1;
 	}
 }
@@ -1694,9 +1783,23 @@ static int normal_key(struct edit *e, const struct key *k,
 	return EDIT_NONE;
 }
 
+static int ph_key(const struct edit *e, const struct key *k) {
+	unsigned mods = k->mods & ~MOD_SHIFT;
+	return !e->searching && e->mode == EDIT_INSERT && !e->menu &&
+	       e->cur == e->ph_a && e->ph_b <= e->buf.n &&
+	       (k->code == KEY_PASTE ||
+	        (k->code >= 0x20 && k->code < KEY_ENTER && !mods));
+}
+
 int edit_key(struct edit *e, const struct key *k, const struct edit_env *env) {
 	if (k->code == KEY_NONE || k->code == KEY_UNKNOWN)
 		return EDIT_NONE;
+	if (e->ph && ph_key(e, k)) {
+		snap(e);
+		e->snapped = 1;
+		del(e, e->ph_a, e->ph_b);
+	}
+	e->ph = 0;
 	int r = e->searching             ? search_key(e, k, env)
 	        : e->mode == EDIT_INSERT ? insert_key(e, k, env)
 	                                 : normal_key(e, k, env);

@@ -35,7 +35,7 @@ language.
 | Ctrl + W, Ctrl + U | Delete a word, or up to the start of the line | |
 | Ctrl + C | Cancels the line; Up brings it back | Cancels the line |
 | Ctrl + D | Leaves, on an empty line | |
-| `?` | | The `--help` of the command under the cursor, in `less` |
+| `?` | | Opens the tome of the command under the cursor with the line loaded; without tome, its `--help` in `less` |
 
 Normal mode follows vim: motions, counts, `d`, `c` and `y` with text objects,
 visual mode, `u` and Ctrl + R. As in icevim, `H` and `L` go to the start and
@@ -102,6 +102,11 @@ it, and the brackets around it, `()` or `[]`, as well. Without `prompt`, it is
 output of each command are marked with OSC 133.
 
 An `alias name='value'` makes an abbreviation too.
+
+hermit gives its children `HERMIT_LINE`, a file in `$XDG_RUNTIME_DIR`. The
+command tome leaves there comes back in the next line, or in place of the
+command `?` opened, with the cursor on its first `<mark>`; typing replaces the
+mark.
 
 ## Functions
 

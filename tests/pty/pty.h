@@ -196,12 +196,14 @@ static inline int term_close(struct term *t) {
 
 static inline int term_wait(struct term *t) {
 	int ws;
-	for (int i = 0; i < 100; i++) {
+	long end = now_ms() + 5000;
+	while (now_ms() < end) {
 		term_read(t, 50);
 		if (waitpid(t->pid, &ws, WNOHANG) == t->pid) {
 			t->pid = -1;
 			return ws;
 		}
+		pause_ms(10);
 	}
 	return -1;
 }
